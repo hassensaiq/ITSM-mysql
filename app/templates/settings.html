@@ -1,0 +1,639 @@
+{% extends "base.html" %}
+{% block title %}Settings — NetTrack{% endblock %}
+
+{% block content %}
+<!-- Command Header -->
+<div class="pb-4 mb-5 border-b nt-divider">
+  <h1 class="text-xl font-semibold tracking-tight">System &amp; Scanner Settings</h1>
+  <p class="text-xs nt-muted mt-0.5">Configure async scanner defaults, deploy the LAN client portal shortcut, inspect local runtime details, and copy the Windows WinRM setup one-liner.</p>
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+  <!-- Scanner Defaults Form -->
+  <form method="post" action="/settings" class="nt-card p-5 space-y-4">
+    <h2 class="text-sm font-semibold flex items-center gap-2">
+      <i data-lucide="radar" class="w-4 h-4 nt-subtle-text"></i> Scanner &amp; Protocol Defaults
+    </h2>
+
+    <div class="grid grid-cols-3 gap-3">
+      <div>
+        <label class="block text-xs font-medium nt-muted mb-1">Concurrency</label>
+        <input type="number" name="scan_concurrency" min="8" max="128" value="{{ settings.scan_concurrency }}"
+               class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium nt-muted mb-1">WinRM Port</label>
+        <input type="number" name="default_winrm_port" value="{{ settings.default_winrm_port }}"
+               class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+      </div>
+      <div>
+        <label class="block text-xs font-medium nt-muted mb-1">SSH Port</label>
+        <input type="number" name="default_ssh_port" value="{{ settings.default_ssh_port }}"
+               class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-medium nt-muted mb-1">SNMPv2c Communities</label>
+        <input type="text" name="snmp_communities" value="{{ settings.snmp_communities or 'public' }}"
+               placeholder="public, private"
+               class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+        <p class="text-[11px] nt-subtle-text mt-1">Comma-separated strings for printers, switches &amp; cross-VLAN ARP sync.</p>
+      </div>
+      <div>
+        <label class="block text-xs font-medium nt-muted mb-1">Background Auto-Scan Schedule</label>
+        {% set cur_int = (settings.auto_scan_interval_minutes or '60') | string %}
+        <select name="auto_scan_interval_minutes" class="w-full px-3 py-1.5 text-sm nt-input">
+          <option value="0" {{ 'selected' if cur_int == '0' else '' }}>Disabled (Manual Only)</option>
+          <option value="30" {{ 'selected' if cur_int == '30' else '' }}>Every 30 Minutes</option>
+          <option value="60" {{ 'selected' if cur_int == '60' else '' }}>Every 1 Hour (Recommended)</option>
+          <option value="240" {{ 'selected' if cur_int == '240' else '' }}>Every 4 Hours</option>
+          <option value="360" {{ 'selected' if cur_int == '360' else '' }}>Every 6 Hours</option>
+          <option value="1440" {{ 'selected' if cur_int == '1440' else '' }}>Daily (Every 24 Hours)</option>
+        </select>
+        <p class="text-[11px] nt-subtle-text mt-1">
+          {% if auto_scan_state is defined and auto_scan_state.running %}
+            <span style="color: var(--nt-ok);">● Sweep running now...</span>
+          {% elif auto_scan_state is defined and auto_scan_state.last_run_at %}
+            Last sweep: <span class="font-mono">{{ auto_scan_state.last_run_at }}</span>{% if auto_scan_state.next_run_at %} • Next: <span class="font-mono">{{ auto_scan_state.next_run_at }}</span>{% endif %}
+          {% elif auto_scan_state is defined and auto_scan_state.next_run_at %}
+            Active scheduler • Next automatic sweep: <span class="font-mono">{{ auto_scan_state.next_run_at }}</span>
+          {% else %}
+            Automatically sweeps all VLANs in the background and logs spec drift.
+          {% endif %}
+        </p>
+      </div>
+    </div>
+
+    <!-- Configurable Ticket SLA Targets (Minutes) -->
+    <div class="p-3 rounded-md border nt-divider space-y-2" style="background-color: var(--nt-subtle);">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="timer" class="w-3.5 h-3.5 nt-subtle-text"></i> Ticket SLA Target Timers (Minutes)
+        </span>
+        <span class="text-[10px] nt-subtle-text">Default: 30m / 2h / 8h / 24h</span>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div>
+          <label class="block text-[10px] nt-muted mb-0.5">Urgent / Critical</label>
+          <input type="number" name="sla_urgent_minutes" min="5" max="10080" value="{{ settings.sla_urgent_minutes or '30' }}"
+                 class="w-full px-2 py-1 text-xs font-mono nt-input" />
+        </div>
+        <div>
+          <label class="block text-[10px] nt-muted mb-0.5">High (min)</label>
+          <input type="number" name="sla_high_minutes" min="5" max="10080" value="{{ settings.sla_high_minutes or '120' }}"
+                 class="w-full px-2 py-1 text-xs font-mono nt-input" />
+        </div>
+        <div>
+          <label class="block text-[10px] nt-muted mb-0.5">Medium (min)</label>
+          <input type="number" name="sla_medium_minutes" min="10" max="20160" value="{{ settings.sla_medium_minutes or '480' }}"
+                 class="w-full px-2 py-1 text-xs font-mono nt-input" />
+        </div>
+        <div>
+          <label class="block text-[10px] nt-muted mb-0.5">Low (min)</label>
+          <input type="number" name="sla_low_minutes" min="15" max="43200" value="{{ settings.sla_low_minutes or '1440' }}"
+                 class="w-full px-2 py-1 text-xs font-mono nt-input" />
+        </div>
+      </div>
+    </div>
+
+    <label class="flex items-start gap-2.5 p-3 rounded-md border nt-divider cursor-pointer" style="background-color: var(--nt-subtle);">
+      <input type="checkbox" name="default_full_spec_scan" value="on"
+             {{ 'checked' if settings.default_full_spec_scan == 'true' else '' }}
+             class="mt-0.5 rounded" />
+      <div>
+        <div class="text-xs font-medium">Enable "Full Admin Spec Extraction" toggle by default</div>
+        <div class="text-[11px] nt-muted mt-0.5">Automatically enables WinRM/SSH hardware extraction on Dashboard and VLAN scan controls.</div>
+      </div>
+    </label>
+
+    <div class="flex justify-end">
+      <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">
+        Save Settings
+      </button>
+    </div>
+  </form>
+
+  <!-- Host Runtime Diagnostics -->
+  <div class="nt-card p-5 space-y-4">
+    <h2 class="text-sm font-semibold flex items-center gap-2">
+      <i data-lucide="cpu" class="w-4 h-4 nt-subtle-text"></i> Host Environment &amp; Storage
+    </h2>
+    <dl class="grid grid-cols-2 gap-2.5 text-xs">
+      <div class="p-3 rounded-md border nt-divider" style="background-color: var(--nt-subtle);">
+        <dt class="text-[11px] nt-subtle-text">Operating System</dt>
+        <dd class="font-semibold mt-0.5">{{ os_platform }}</dd>
+      </div>
+      <div class="p-3 rounded-md border nt-divider" style="background-color: var(--nt-subtle);">
+        <dt class="text-[11px] nt-subtle-text">Python Runtime</dt>
+        <dd class="font-mono font-semibold mt-0.5">Python {{ python_version }}</dd>
+      </div>
+      <div class="p-3 rounded-md border nt-divider" style="background-color: var(--nt-subtle);">
+        <dt class="text-[11px] nt-subtle-text">1-Click Windows RDP</dt>
+        <dd class="font-semibold mt-0.5" style="color: {{ 'var(--nt-ok)' if is_windows_host else 'var(--nt-warn)' }};">
+          {{ 'Enabled (cmdkey + mstsc.exe)' if is_windows_host else '.rdp Download Only' }}
+        </dd>
+      </div>
+      <div class="p-3 rounded-md border nt-divider" style="background-color: var(--nt-subtle);">
+        <dt class="text-[11px] nt-subtle-text">Database Size</dt>
+        <dd class="font-mono font-semibold mt-0.5 tabular-nums">{{ db_size_kb }} KB</dd>
+      </div>
+      <div class="col-span-2 p-3 rounded-md border nt-divider" style="background-color: var(--nt-subtle);">
+        <dt class="text-[11px] nt-subtle-text">Database &amp; Fernet Vault Key</dt>
+        <dd class="font-mono text-[11px] nt-muted mt-0.5 break-all">{{ database_url }}</dd>
+        <dd class="font-mono text-[11px] mt-0.5 break-all" style="color: var(--nt-ok);">Key: {{ key_source }}</dd>
+      </div>
+    </dl>
+  </div>
+</div>
+
+<!-- IT Admin Authentication & Automated Backups Row -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+  <!-- IT Staff Login Protection -->
+  <div id="admin-auth" class="nt-card p-5 space-y-4">
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <h2 class="text-sm font-semibold flex items-center gap-2">
+          <i data-lucide="shield-check" class="w-4 h-4 nt-subtle-text"></i> IT Staff Login Protection
+        </h2>
+        <p class="text-xs nt-muted mt-0.5">
+          Protect the Dashboard, Credentials Vault, and Live Remote Screen with multi-user PBKDF2 staff logins (Admin &amp; Technician roles). <a href="/users" class="font-medium hover:underline" style="color: var(--nt-accent-text);">Manage IT Staff Users →</a>
+        </p>
+      </div>
+      <span class="px-2 py-0.5 rounded text-[11px] font-semibold flex-shrink-0"
+            style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if admin_auth_enabled else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' }}">
+        {{ 'Locked' if admin_auth_enabled else 'Open on LAN' }}
+      </span>
+    </div>
+
+    {% if admin_auth_enabled %}
+      <form method="post" action="/settings/admin-auth" class="space-y-3">
+        <input type="hidden" name="action" value="change_password" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Admin Username</label>
+            <input type="text" name="admin_username" value="{{ settings.admin_username or 'admin' }}" required
+                   class="w-full px-3 py-1.5 text-xs nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">New Password</label>
+            <input type="password" name="admin_password" minlength="6" required placeholder="Min 6 chars"
+                   class="w-full px-3 py-1.5 text-xs nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Confirm Password</label>
+            <input type="password" name="confirm_password" minlength="6" required placeholder="Repeat password"
+                   class="w-full px-3 py-1.5 text-xs nt-input" />
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button type="submit" class="px-3 py-1.5 text-xs nt-btn-primary">Update IT Password</button>
+          <a href="/logout" class="text-xs font-medium hover:underline" style="color: var(--nt-accent-text);">Sign Out Now →</a>
+        </div>
+      </form>
+      <form method="post" action="/settings/admin-auth" class="pt-3 border-t nt-divider flex items-center justify-between"
+            onsubmit="return confirm('Disable IT Admin Login and allow open LAN access?');">
+        <input type="hidden" name="action" value="disable" />
+        <span class="text-[11px] nt-subtle-text">Need open LAN access again?</span>
+        <button type="submit" class="px-3 py-1.5 text-xs nt-btn-danger">Disable Login Lock</button>
+      </form>
+    {% else %}
+      <form method="post" action="/settings/admin-auth" class="space-y-3">
+        <input type="hidden" name="action" value="enable" />
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Admin Username</label>
+            <input type="text" name="admin_username" value="{{ settings.admin_username or 'admin' }}" required
+                   class="w-full px-3 py-1.5 text-xs nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Set Password *</label>
+            <input type="password" name="admin_password" minlength="6" required placeholder="Min 6 chars"
+                   class="w-full px-3 py-1.5 text-xs nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Confirm Password *</label>
+            <input type="password" name="confirm_password" minlength="6" required placeholder="Repeat password"
+                   class="w-full px-3 py-1.5 text-xs nt-input" />
+          </div>
+        </div>
+        <div class="flex justify-end">
+          <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs nt-btn-primary">
+            <i data-lucide="lock" class="w-3.5 h-3.5"></i> Enable IT Admin Login
+          </button>
+        </div>
+      </form>
+    {% endif %}
+  </div>
+
+  <!-- Automated Rolling Backups -->
+  <div id="backups" class="nt-card p-5 space-y-4">
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <h2 class="text-sm font-semibold flex items-center gap-2">
+          <i data-lucide="archive" class="w-4 h-4 nt-subtle-text"></i> Automated Database &amp; Vault Backups
+        </h2>
+        <p class="text-xs nt-muted mt-0.5">
+          Creates consistent online MySQL/SQLite + Fernet key <code class="font-mono">.zip</code> snapshots daily. Stored in <span class="font-mono text-[11px]">{{ backups_dir }}</span>.
+        </p>
+      </div>
+      <form method="post" action="/settings/backups/create" class="flex-shrink-0">
+        <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+          <i data-lucide="hard-drive-download" class="w-3.5 h-3.5"></i> Backup Now
+        </button>
+      </form>
+    </div>
+
+    <form method="post" action="/settings/backups/config" class="space-y-2.5">
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+        <label class="flex items-center gap-2 px-3 py-1.5 rounded-md border nt-divider cursor-pointer text-xs" style="background-color: var(--nt-subtle);">
+          <input type="checkbox" name="auto_backup_enabled" value="on"
+                 {{ 'checked' if settings.auto_backup_enabled != 'false' else '' }} class="rounded" />
+          <span>Daily Auto-Backup</span>
+        </label>
+        <div>
+          <label class="block text-[11px] nt-muted mb-0.5">Keep Latest (Count)</label>
+          <input type="number" name="backup_retention_count" min="1" max="90" value="{{ settings.backup_retention_count or '7' }}"
+                 class="w-full px-2.5 py-1 text-xs font-mono nt-input" />
+        </div>
+        <div>
+          <label class="block text-[11px] nt-muted mb-0.5">Secondary Folder (Optional)</label>
+          <input type="text" name="backup_secondary_dir" value="{{ settings.backup_secondary_dir or '' }}"
+                 placeholder="e.g. E:\Backups or \\NAS\IT"
+                 class="w-full px-2.5 py-1 text-xs font-mono nt-input" />
+        </div>
+      </div>
+      <div class="flex justify-end">
+        <button type="submit" class="px-3 py-1 text-xs nt-btn-secondary">Save Backup Policy</button>
+      </div>
+    </form>
+
+    {% if backups %}
+      <div class="border nt-divider rounded-md divide-y nt-divider max-h-40 overflow-y-auto">
+        {% for b in backups %}
+        <div class="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+          <div class="min-w-0">
+            <div class="font-mono font-medium truncate">{{ b.filename }}</div>
+            <div class="text-[10px] nt-subtle-text tabular-nums">{{ b.created_at }} • {{ b.size_kb }} KB</div>
+          </div>
+          <div class="flex items-center gap-1.5 flex-shrink-0">
+            <a href="/settings/backups/{{ b.filename }}" class="px-2 py-1 text-[11px] nt-btn-secondary">Download</a>
+            <form method="post" action="/settings/backups/{{ b.filename }}/delete"
+                  onsubmit="return confirm('Delete backup {{ b.filename }}?');">
+              <button type="submit" class="px-2 py-1 text-[11px] nt-btn-danger">Del</button>
+            </form>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="text-xs nt-subtle-text italic">No backup archives yet — click "Backup Now" to create your first snapshot.</div>
+    {% endif %}
+  </div>
+</div>
+
+<!-- External Push Notifications (Telegram, Teams/Slack/Discord Webhooks, SMTP Email) -->
+<div id="notifications" class="nt-card p-5 mb-5 space-y-4">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div>
+      <h2 class="text-sm font-semibold flex items-center gap-2">
+        <i data-lucide="bell-ring" class="w-4 h-4 nt-subtle-text"></i> External Push Alerts (Telegram, Teams / Slack / Discord, SMTP Email)
+      </h2>
+      <p class="text-xs nt-muted mt-0.5">
+        Automatically notify IT staff when critical servers go offline, disks fill up (&lt;15%), printer toner drops (&le;20%), or Urgent tickets arrive. Includes 60-min anti-spam cooldown.
+      </p>
+    </div>
+    <div class="flex items-center gap-2 self-start">
+      <span class="px-2 py-0.5 rounded text-[11px] font-semibold"
+            style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if notify_configured else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+        {{ 'Active' if notify_configured else 'Not Configured' }}
+      </span>
+      <form method="post" action="/settings/notifications/test" class="inline">
+        <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i> Send Test Alert
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <form method="post" action="/settings/notifications" class="space-y-4">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      <!-- Channel 1: Webhook -->
+      <div class="p-3.5 rounded-md border nt-divider space-y-2.5" style="background-color: var(--nt-subtle);">
+        <div class="text-xs font-semibold">1. Teams / Slack / Discord Webhook</div>
+        <div>
+          <label class="block text-[11px] nt-muted mb-1">Webhook URL</label>
+          <input type="url" name="notify_webhook_url" value="{{ settings.notify_webhook_url or '' }}"
+                 placeholder="https://outlook.office.com/webhook/..."
+                 class="w-full px-2.5 py-1.5 text-xs font-mono nt-input" />
+          <p class="text-[10px] nt-subtle-text mt-1">Auto-formats for Microsoft Teams, Discord, Slack, or generic JSON webhooks.</p>
+        </div>
+      </div>
+
+      <!-- Channel 2: Telegram -->
+      <div class="p-3.5 rounded-md border nt-divider space-y-2.5" style="background-color: var(--nt-subtle);">
+        <div class="text-xs font-semibold">2. Telegram Bot</div>
+        <div>
+          <label class="block text-[11px] nt-muted mb-1">
+            Bot Token {% if has_telegram_token %}<span style="color: var(--nt-ok);">(Encrypted)</span>{% endif %}
+          </label>
+          <input type="password" name="notify_telegram_token"
+                 placeholder="{{ 'Saved (leave blank to keep)' if has_telegram_token else '123456:ABC-DEF...' }}"
+                 class="w-full px-2.5 py-1.5 text-xs font-mono nt-input" />
+        </div>
+        <div>
+          <label class="block text-[11px] nt-muted mb-1">Chat / Group ID</label>
+          <input type="text" name="notify_telegram_chat_id" value="{{ settings.notify_telegram_chat_id or '' }}"
+                 placeholder="-1001234567890"
+                 class="w-full px-2.5 py-1.5 text-xs font-mono nt-input" />
+        </div>
+        <div class="space-y-1 pt-1 border-t nt-divider">
+          <label class="flex items-center gap-1.5 text-[11px] nt-muted cursor-pointer">
+            <input type="checkbox" name="telegram_bot_enabled" value="on" {{ 'checked' if settings.telegram_bot_enabled != 'false' else '' }} class="rounded" />
+            <span>Enable Two-Way Ticket Bot</span>
+          </label>
+          <label class="flex items-center gap-1.5 text-[11px] nt-muted cursor-pointer">
+            <input type="checkbox" name="telegram_allow_public_tickets" value="on" {{ 'checked' if settings.telegram_allow_public_tickets != 'false' else '' }} class="rounded" />
+            <span>Allow anyone to submit <code class="font-mono">/ticket</code></span>
+          </label>
+          <p class="text-[10px] nt-subtle-text leading-snug pt-0.5">
+            Commands: <code class="font-mono">/ticket &lt;issue&gt;</code> (or photo), <code class="font-mono">/tickets</code>, <code class="font-mono">/resolve TCK-1001</code>, <code class="font-mono">/status</code>, <code class="font-mono">/help</code> (shows Chat ID).
+          </p>
+        </div>
+        {% if has_telegram_token %}
+        <label class="flex items-center gap-1.5 text-[11px] nt-muted">
+          <input type="checkbox" name="clear_telegram_token" value="on" class="rounded" /> Clear saved token
+        </label>
+        {% endif %}
+      </div>
+
+      <!-- Channel 3: SMTP Email -->
+      <div class="p-3.5 rounded-md border nt-divider space-y-2" style="background-color: var(--nt-subtle);">
+        <div class="text-xs font-semibold">3. SMTP Email</div>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="block text-[11px] nt-muted mb-0.5">SMTP Host</label>
+            <input type="text" name="notify_smtp_host" value="{{ settings.notify_smtp_host or '' }}"
+                   placeholder="smtp.office365.com" class="w-full px-2.5 py-1 text-xs font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] nt-muted mb-0.5">Port</label>
+            <input type="number" name="notify_smtp_port" value="{{ settings.notify_smtp_port or '587' }}"
+                   class="w-full px-2.5 py-1 text-xs font-mono nt-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] nt-muted mb-0.5">SMTP User</label>
+            <input type="text" name="notify_smtp_user" value="{{ settings.notify_smtp_user or '' }}"
+                   placeholder="alerts@domain.com" class="w-full px-2.5 py-1 text-xs nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] nt-muted mb-0.5">
+              Password {% if has_smtp_password %}<span style="color: var(--nt-ok);">(Enc)</span>{% endif %}
+            </label>
+            <input type="password" name="notify_smtp_pass"
+                   placeholder="{{ 'Saved' if has_smtp_password else 'Optional' }}"
+                   class="w-full px-2.5 py-1 text-xs nt-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label class="block text-[11px] nt-muted mb-0.5">From Email</label>
+            <input type="text" name="notify_smtp_from" value="{{ settings.notify_smtp_from or '' }}"
+                   placeholder="nettrack@domain.com" class="w-full px-2.5 py-1 text-xs nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] nt-muted mb-0.5">To (comma-separated)</label>
+            <input type="text" name="notify_smtp_to" value="{{ settings.notify_smtp_to or '' }}"
+                   placeholder="it@domain.com" class="w-full px-2.5 py-1 text-xs nt-input" />
+          </div>
+        </div>
+        <div class="flex items-center justify-between pt-0.5">
+          <label class="flex items-center gap-1.5 text-[11px] nt-muted">
+            <input type="checkbox" name="notify_smtp_tls" value="on" {{ 'checked' if settings.notify_smtp_tls != 'false' else '' }} class="rounded" />
+            Use STARTTLS
+          </label>
+          {% if has_smtp_password %}
+          <label class="flex items-center gap-1.5 text-[11px] nt-muted">
+            <input type="checkbox" name="clear_smtp_pass" value="on" class="rounded" /> Clear pass
+          </label>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <!-- Alert Triggers -->
+    <div class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t nt-divider">
+      <div class="flex flex-wrap items-center gap-4 text-xs nt-muted">
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" name="notify_on_offline" value="on" {{ 'checked' if settings.notify_on_offline != 'false' else '' }} class="rounded" />
+          Critical Server/Switch Offline
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" name="notify_on_low_disk" value="on" {{ 'checked' if settings.notify_on_low_disk != 'false' else '' }} class="rounded" />
+          Low Disk (&lt;15%)
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" name="notify_on_low_toner" value="on" {{ 'checked' if settings.notify_on_low_toner != 'false' else '' }} class="rounded" />
+          Low Printer Toner (&le;20%)
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" name="notify_on_all_tickets" value="on" {{ 'checked' if settings.notify_on_all_tickets != 'false' else '' }} class="rounded" />
+          All New Tickets (Instant Push)
+        </label>
+        <label class="inline-flex items-center gap-1.5 cursor-pointer">
+          <input type="checkbox" name="notify_on_urgent_ticket" value="on" {{ 'checked' if settings.notify_on_urgent_ticket != 'false' else '' }} class="rounded" />
+          Urgent / Critical Tickets
+        </label>
+      </div>
+      <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Save Notification Channels</button>
+    </div>
+  </form>
+</div>
+
+<!-- Client Self-Service Ticket Portal & Desktop Shortcut Deployment -->
+<div class="nt-card p-5 mb-5"
+     data-default-host="{{ server_lan_ip }}"
+     x-data="{ customHost: '' }"
+     x-init="customHost = $el.dataset.defaultHost || '127.0.0.1'">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+    <div>
+      <h2 class="text-sm font-semibold flex items-center gap-2">
+        <i data-lucide="monitor-smartphone" class="w-4 h-4 nt-subtle-text"></i> Client Self-Service Ticket Portal &amp; Desktop Shortcut
+      </h2>
+      <p class="text-xs nt-muted mt-0.5">
+        Share this URL or deploy the Windows <code class="font-mono">.url</code> desktop shortcut so LAN users can submit tickets with auto-detected PC IP &amp; hostname.
+      </p>
+    </div>
+    <a href="/submit-ticket" target="_blank" rel="noopener"
+       class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary self-start">
+      <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Preview Client Portal
+    </a>
+  </div>
+
+  <div class="flex flex-col md:flex-row items-stretch md:items-center gap-2.5">
+    <div class="flex-1 flex items-center gap-2 px-3 py-1.5 rounded-md border nt-divider font-mono text-xs" style="background-color: var(--nt-subtle); color: var(--nt-accent-text);">
+      <span class="truncate" x-text="'http://' + (customHost || '{{ server_lan_ip }}') + ':8008/submit-ticket'"></span>
+      <button type="button"
+              @click="copyText('http://' + (customHost || '{{ server_lan_ip }}') + ':8008/submit-ticket', 'Copied Client Portal Link!')"
+              class="ml-auto px-2.5 py-1 text-[11px] font-sans nt-btn-secondary flex-shrink-0">
+        Copy URL
+      </button>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <input type="text" x-model="customHost" placeholder="Server LAN IP"
+             class="w-36 px-3 py-1.5 text-xs font-mono nt-input" />
+      <a href="/settings/client-shortcut"
+         :href="'/settings/client-shortcut?host=' + encodeURIComponent(customHost)"
+         @click="addToast('Downloaded IT_Support_Portal.url desktop shortcut!', 'success')"
+         class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs nt-btn-primary whitespace-nowrap">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i> Download .url Shortcut
+      </a>
+    </div>
+  </div>
+</div>
+
+<!-- Built-in Live Remote Screen + Inventory Agent (Zero VNC, Zero Third-Party Apps) -->
+<div id="remote-agent" class="nt-card p-5 mb-5" style="border-left: 3px solid var(--nt-accent);">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+    <div>
+      <h2 class="text-sm font-semibold flex items-center gap-2">
+        <i data-lucide="monitor-play" class="w-4 h-4" style="color: var(--nt-accent);"></i>
+        Built-in Live Remote Screen + Inventory Agent (Zero VNC / Zero Firewall Ports)
+        <span class="px-2 py-0.5 rounded text-[10px] font-mono font-semibold"
+              style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if remote_agents_online else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+          {{ remote_agents_online|length }} PC(s) Live
+        </span>
+      </h2>
+      <p class="text-xs nt-muted mt-0.5">
+        Uses Windows' built-in .NET to connect outbound to NetTrack — watch &amp; control user screens right inside your browser without kicking them off, and automatically sends all 14 inventory columns + installed software. ~0% CPU when idle.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2 self-start">
+      <a href="/settings/remote-agent-installer?host={{ server_lan_ip }}"
+         @click="addToast('Downloaded Install_NetTrack_Remote_Agent.bat!', 'success')"
+         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary whitespace-nowrap">
+        <i data-lucide="zap" class="w-3.5 h-3.5"></i> 1-Click Remote .bat Installer
+      </a>
+      <a href="/settings/remote-agent-script?host={{ server_lan_ip }}"
+         @click="addToast('Downloaded NetTrack_Remote_Agent.ps1 (for AD GPO)!', 'success')"
+         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary whitespace-nowrap">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i> Download .ps1 (GPO)
+      </a>
+      <button type="button"
+              @click='copyText({{ remote_oneliner | tojson }}, "Copied Live Remote Agent one-liner!")'
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary whitespace-nowrap">
+        <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy One-Liner
+      </button>
+    </div>
+  </div>
+
+  <pre class="p-3 rounded-md font-mono text-xs overflow-x-auto border mb-3" style="background-color: #18181B; color: #E4E4E7; border-color: var(--nt-border);">{{ remote_oneliner }}</pre>
+
+  <form method="post" action="/settings/remote-config" class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t nt-divider">
+    <div class="flex flex-wrap items-center gap-4 text-xs nt-muted">
+      <label class="inline-flex items-center gap-2 cursor-pointer">
+        <input type="checkbox" name="remote_require_consent" value="on"
+               {{ 'checked' if settings.remote_require_consent == 'true' else '' }} class="rounded" />
+        <span>Ask logged-in user for permission popup (Allow / Deny) before showing their screen</span>
+      </label>
+      <label class="inline-flex items-center gap-1.5 cursor-pointer">
+        <input type="checkbox" name="rotate_token" value="on" class="rounded" />
+        <span>Rotate agent auth token</span>
+      </label>
+    </div>
+    <button type="submit" class="px-3 py-1.5 text-xs nt-btn-secondary">Save Remote Policy</button>
+  </form>
+
+  {% if remote_agents_online %}
+  <div class="mt-3 pt-3 border-t nt-divider">
+    <div class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text mb-2">Connected PCs Ready for 1-Click Live Screen</div>
+    <div class="flex flex-wrap gap-2">
+      {% for ag in remote_agents_online %}
+      <a href="/devices/{{ ag.device_id }}/remote" target="_blank" rel="noopener"
+         class="inline-flex items-center gap-2 px-3 py-1.5 rounded-md border nt-divider text-xs nt-row-hover transition"
+         style="background-color: var(--nt-subtle);">
+        <span class="w-2 h-2 rounded-full" style="background-color: var(--nt-ok-dot);"></span>
+        <span class="font-semibold">{{ ag.hostname }}</span>
+        <span class="font-mono text-[11px] nt-muted">{{ ag.ip_address }}</span>
+        <span class="text-[11px]" style="color: var(--nt-accent-text);">Open Screen →</span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+</div>
+
+<!-- Universal PC & User Inventory Script (All PCs / AD GPO — Zero Password Needed) -->
+<div class="nt-card p-5 mb-5" style="border-left: 3px solid var(--nt-ok);">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+    <div>
+      <h2 class="text-sm font-semibold flex items-center gap-2">
+        <i data-lucide="users" class="w-4 h-4 nt-subtle-text"></i> Universal PC &amp; User Inventory Agent (Works for ALL PCs &amp; ALL Users)
+      </h2>
+      <p class="text-xs nt-muted mt-0.5">
+        Deploy once via <strong>Active Directory GPO (User Logon / Computer Startup Script)</strong> or run on any PC. Needs <strong>no admin password</strong>, <strong>no WinRM</strong>, and <strong>no inbound firewall ports</strong> — every PC reports its full hardware specs &amp; logged-in user directly to NetTrack.
+      </p>
+    </div>
+    <div class="flex flex-wrap gap-2 self-start">
+      <a href="/settings/agent-installer?host={{ server_lan_ip }}"
+         @click="addToast('Downloaded Install_NetTrack_Agent.bat (1-click auto-reporting installer)!', 'success')"
+         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary whitespace-nowrap">
+        <i data-lucide="zap" class="w-3.5 h-3.5"></i> Download 1-Click .bat Installer
+      </a>
+      <a href="/settings/agent-script?host={{ server_lan_ip }}"
+         @click="addToast('Downloaded NetTrack_Inventory_Agent.ps1 (for AD GPO)!', 'success')"
+         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary whitespace-nowrap">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i> Download .ps1 (GPO)
+      </a>
+      <button type="button"
+              @click='copyText({{ agent_oneliner | tojson }}, "Copied Universal Agent one-liner")'
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary whitespace-nowrap">
+        <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy One-Liner
+      </button>
+    </div>
+  </div>
+  <pre class="p-3.5 rounded-md font-mono text-xs overflow-x-auto border" style="background-color: #18181B; color: #E4E4E7; border-color: var(--nt-border);">{{ agent_oneliner }}</pre>
+</div>
+
+<!-- Target Windows PC WinRM One-Liner -->
+<div class="nt-card p-5 mb-5">
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+    <div>
+      <h2 class="text-sm font-semibold flex items-center gap-2">
+        <i data-lucide="terminal" class="w-4 h-4 nt-subtle-text"></i> Target Windows PC WinRM Setup One-Liner
+      </h2>
+      <p class="text-xs nt-muted mt-0.5">Run as Administrator on target Windows PCs/Servers to allow authenticated WinRM spec extraction on TCP 5985.</p>
+    </div>
+    <button type="button"
+            @click='copyText({{ winrm_oneliner | tojson }}, "Copied WinRM PowerShell one-liner")'
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary self-start">
+      <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy One-Liner
+    </button>
+  </div>
+  <pre class="p-3.5 rounded-md font-mono text-xs overflow-x-auto border" style="background-color: #18181B; color: #E4E4E7; border-color: var(--nt-border);">{{ winrm_oneliner }}</pre>
+</div>
+
+<!-- Quick Data Exports -->
+<div class="nt-card p-5 flex flex-wrap items-center justify-between gap-4">
+  <div>
+    <h2 class="text-sm font-semibold">Quick Excel Exports</h2>
+    <p class="text-xs nt-muted mt-0.5">Download formatted .xlsx workbooks for audits, backups, or management handoffs.</p>
+  </div>
+  <div class="flex flex-wrap gap-2">
+    <a href="/devices/export"
+       @click="addToast('Downloading Hardware Inventory (.xlsx)...', 'info')"
+       class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs nt-btn-secondary">
+      <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export All Devices (.xlsx)
+    </a>
+    <a href="/tickets/export"
+       @click="addToast('Downloading Support Tickets (.xlsx)...', 'info')"
+       class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs nt-btn-primary">
+      <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export All Tickets (.xlsx)
+    </a>
+  </div>
+</div>
+{% endblock %}

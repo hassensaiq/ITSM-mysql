@@ -1,0 +1,463 @@
+{% extends "base.html" %}
+{% block title %}Support Tickets &amp; Manager Dispatch — ALSAIQ IT Solutions{% endblock %}
+
+{% block content %}
+<div data-prefill-id="{{ prefill_device.id if prefill_device else '' }}"
+     data-prefill-name="{{ prefill_device.hostname if prefill_device else '' }}"
+     data-prefill-ip="{{ prefill_device.ip_address if prefill_device else '' }}"
+     data-prefill-vlan="{{ ('VLAN ' ~ prefill_device.vlan.vlan_id ~ ' - ' ~ prefill_device.vlan.name) if prefill_device and prefill_device.vlan else '' }}"
+     data-prefill-specs="{{ prefill_device.hardware_summary if prefill_device else '' }}"
+     x-data="{
+  showNew: {{ 'true' if prefill_device else 'false' }},
+  showTeamModal: false,
+  editingMember: null,
+  autoStatusOnAssign: true,
+  selectedIds: [],
+  selectedDeviceId: '',
+  deviceName: '',
+  ipAddress: '',
+  vlanLabel: '',
+  hardwareSpecs: '',
+  syncDevice(el) {
+    const opt = el.options[el.selectedIndex];
+    this.deviceName = opt.dataset.hostname || '';
+    this.ipAddress = opt.dataset.ip || '';
+    this.vlanLabel = opt.dataset.vlan || '';
+    this.hardwareSpecs = opt.dataset.specs || '';
+  },
+  syncSelectAllCheckbox() {
+    const boxes = document.querySelectorAll('.ticket-row-cb');
+    const headerCb = document.getElementById('select-all-tickets-cb');
+    if (headerCb) {
+      headerCb.checked = boxes.length > 0 && this.selectedIds.length === boxes.length;
+      headerCb.indeterminate = this.selectedIds.length > 0 && this.selectedIds.length < boxes.length;
+    }
+  },
+  toggleTicketId(id) {
+    const sid = String(id);
+    if (this.selectedIds.includes(sid)) {
+      this.selectedIds = this.selectedIds.filter(x => x !== sid);
+    } else {
+      this.selectedIds.push(sid);
+    }
+    this.syncSelectAllCheckbox();
+  },
+  toggleAllVisible(checked) {
+    const boxes = document.querySelectorAll('.ticket-row-cb');
+    if (checked) {
+      this.selectedIds = Array.from(boxes).map(b => String(b.value));
+    } else {
+      this.selectedIds = [];
+    }
+    this.syncSelectAllCheckbox();
+  },
+  openEditMember(m) {
+    this.editingMember = Object.assign({}, m);
+  }
+}"
+     x-init="
+  selectedDeviceId = $el.dataset.prefillId || '';
+  deviceName = $el.dataset.prefillName || '';
+  ipAddress = $el.dataset.prefillIp || '';
+  vlanLabel = $el.dataset.prefillVlan || '';
+  hardwareSpecs = $el.dataset.prefillSpecs || '';
+  document.body.addEventListener('refreshQueue', () => {
+    selectedIds = [];
+    syncSelectAllCheckbox();
+  });
+">
+  <!-- Command Header -->
+  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 mb-4 border-b nt-divider">
+    <div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h1 class="text-xl font-bold tracking-tight">Support Tickets &amp; Manager Dispatch</h1>
+        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
+          <span class="w-1.5 h-1.5 rounded-full animate-pulse" style="background-color: var(--nt-ok-dot);"></span> Live Dispatch
+        </span>
+      </div>
+      <p class="text-xs nt-muted mt-0.5">Monitor IT team workload, assign or bulk-dispatch tickets inline without reloading, and add manager troubleshooting instructions.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 self-start">
+      <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border nt-divider text-[11px] nt-muted cursor-pointer select-none"
+             style="background-color: var(--nt-subtle);"
+             title="Automatically move ticket from Open to Assigned when selecting a technician">
+        <input type="checkbox" x-model="autoStatusOnAssign" class="rounded" />
+        <input id="auto-status-val" type="hidden" name="auto_status" :value="autoStatusOnAssign ? '1' : '0'" />
+        <span>Auto-Status: Open → Assigned</span>
+      </label>
+      <button type="button" @click="showTeamModal = true"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="users" class="w-3.5 h-3.5"></i> Manage IT Team ({{ active_members|length }})
+      </button>
+      <a href="/tickets/export?tab={{ tab }}&category={{ selected_category | urlencode }}&assigned_to={{ selected_assigned_to | urlencode }}&department={{ selected_department | urlencode }}&q={{ q | urlencode }}"
+         @click="addToast('Exporting tickets + assignments to Excel (.xlsx)...', 'info')"
+         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export Tickets to Excel
+      </a>
+      <button type="button" @click="showNew = true" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i> Raise Ticket
+      </button>
+    </div>
+  </div>
+
+  <!-- Top Manager Workload Strip (Live Auto-Updating via HTMX) -->
+  <div id="ticket-workload-strip"
+       hx-get="/tickets/workload?tab={{ tab }}&assigned_to={{ selected_assigned_to | urlencode }}&category={{ selected_category | urlencode }}&department={{ selected_department | urlencode }}&q={{ q | urlencode }}"
+       hx-trigger="refreshWorkload from:body, every 15s"
+       hx-swap="innerHTML"
+       class="mb-4">
+    {% include "partials/ticket_workload.html" %}
+  </div>
+
+  <!-- Segmented Filter Tabs + Multi-Filter Search Bar -->
+  <div class="flex flex-col gap-3 mb-4">
+    <div class="flex flex-wrap items-center justify-between gap-2.5">
+      <div class="inline-flex flex-wrap items-center gap-0.5 nt-segmented">
+        {% set qs_keep = '&category=' ~ (selected_category | urlencode) ~ '&assigned_to=' ~ (selected_assigned_to | urlencode) ~ '&department=' ~ (selected_department | urlencode) ~ '&q=' ~ (q | urlencode) %}
+        {% set tabs = [
+          ('all', 'All Tickets', tab_counts.all),
+          ('unassigned', 'Unassigned', tab_counts.unassigned),
+          ('in_progress', 'In Progress', tab_counts.in_progress),
+          ('critical_high', 'High/Urgent', tab_counts.critical_high),
+          ('resolved', 'Resolved', tab_counts.resolved)
+        ] %}
+        {% for key, label, cnt in tabs %}
+          <a href="/tickets?tab={{ key }}{{ qs_keep }}"
+             class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium nt-seg-item {{ 'active font-semibold' if tab == key else '' }}">
+            <span>{{ label }}</span>
+            <span id="tab-cnt-{{ key }}"
+                  class="font-mono text-[11px] tabular-nums {{ 'font-bold' if key == 'unassigned' and cnt > 0 else 'nt-subtle-text' }}"
+                  style="{{ 'color: var(--nt-warn);' if key == 'unassigned' and cnt > 0 else '' }}">{{ cnt }}</span>
+          </a>
+        {% endfor %}
+      </div>
+
+      {% if selected_assigned_to != 'All' or selected_department != 'All' or selected_category != 'All' or q or tab != 'all' %}
+        <a href="/tickets" class="text-xs font-medium hover:underline" style="color: var(--nt-accent-text);">
+          Clear Filters ✕
+        </a>
+      {% endif %}
+    </div>
+
+    <form method="get" action="/tickets" class="nt-card nt-glass p-2.5 flex flex-wrap items-center gap-2">
+      <input type="hidden" name="tab" value="{{ tab }}" />
+      <div class="relative flex-1 min-w-[180px]">
+        <i data-lucide="search" class="w-3.5 h-3.5 nt-subtle-text absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="text" name="q" value="{{ q }}" placeholder="Search ticket ID, requester, IP, issue, manager note..."
+               class="w-full pl-8 pr-3 py-1.5 text-xs nt-input" />
+      </div>
+
+      <select name="assigned_to" onchange="this.form.submit()" class="px-2.5 py-1.5 text-xs nt-input">
+        <option value="All" {{ 'selected' if selected_assigned_to == 'All' else '' }}>All Technicians</option>
+        <option value="unassigned" {{ 'selected' if selected_assigned_to == 'unassigned' else '' }}>Unassigned Only</option>
+        {% for m in active_members %}
+          <option value="{{ m.id }}" {{ 'selected' if (selected_assigned_to | string) == (m.id | string) else '' }}>
+            {{ m.full_name }} ({{ m.role_specialty }})
+          </option>
+        {% endfor %}
+      </select>
+
+      <select name="department" onchange="this.form.submit()" class="px-2.5 py-1.5 text-xs nt-input">
+        <option value="All" {{ 'selected' if selected_department == 'All' else '' }}>All Departments</option>
+        {% for dept in departments %}
+          <option value="{{ dept }}" {{ 'selected' if selected_department == dept else '' }}>{{ dept }}</option>
+        {% endfor %}
+      </select>
+
+      <select name="category" onchange="this.form.submit()" class="px-2.5 py-1.5 text-xs nt-input">
+        <option value="All" {{ 'selected' if selected_category == 'All' else '' }}>All Categories</option>
+        {% for cat in categories %}
+          <option value="{{ cat }}" {{ 'selected' if selected_category == cat else '' }}>{{ cat }}</option>
+        {% endfor %}
+      </select>
+
+      <button type="submit" class="px-3 py-1.5 text-xs nt-btn-secondary">Filter</button>
+    </form>
+  </div>
+
+  <!-- Ticket Queue Table (Live Refresh on Assignment/Update + 15s Poll when nothing selected) -->
+  <div id="ticket-queue-wrapper"
+       hx-get="/tickets/queue?tab={{ tab }}&category={{ selected_category | urlencode }}&assigned_to={{ selected_assigned_to | urlencode }}&department={{ selected_department | urlencode }}&q={{ q | urlencode }}"
+       hx-trigger="refreshQueue from:body"
+       hx-swap="innerHTML"
+       class="nt-card nt-glass overflow-hidden">
+    {% include "partials/ticket_queue.html" %}
+  </div>
+
+  <!-- Floating Bulk-Assign Action Bar -->
+  <div x-show="selectedIds.length > 0" x-cloak x-transition
+       class="fixed bottom-5 left-1/2 -translate-x-1/2 lg:left-[calc(50%+7.5rem)] z-40 nt-card nt-glass px-4 py-3 shadow-2xl border-2 flex flex-wrap items-center gap-3 max-w-3xl w-[92vw] lg:w-[min(48rem,calc(100vw-18rem))]"
+       style="border-color: var(--nt-accent); backdrop-filter: blur(16px);">
+    <span class="px-2.5 py-1 rounded-md text-xs font-bold font-mono"
+          style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">
+      <span x-text="selectedIds.length"></span> selected
+    </span>
+
+    <form method="post" action="/tickets/bulk-assign"
+          hx-post="/tickets/bulk-assign"
+          hx-swap="none"
+          class="flex-1 flex flex-wrap items-center gap-2">
+      <input type="hidden" name="ticket_ids" :value="selectedIds.join(',')" />
+      <input type="hidden" name="auto_status" :value="autoStatusOnAssign ? 'on' : ''" />
+      <label class="text-xs font-semibold whitespace-nowrap nt-muted">Assign Selected to</label>
+      <select name="assigned_to_id" required aria-label="Assign Selected to Technician" class="px-2.5 py-1.5 text-xs nt-input">
+        <option value="">Choose technician...</option>
+        {% for m in active_members %}
+          <option value="{{ m.id }}">{{ m.full_name }} — {{ m.role_specialty }}</option>
+        {% endfor %}
+        <option value="0">— Unassign Selected —</option>
+      </select>
+      <input type="text" name="manager_instructions" placeholder="Optional manager instruction note..."
+             class="flex-1 min-w-[150px] px-2.5 py-1.5 text-xs nt-input" />
+      <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary whitespace-nowrap">
+        Assign Selected
+      </button>
+    </form>
+
+    <button type="button" @click="toggleAllVisible(false)"
+            class="px-2.5 py-1.5 text-xs nt-btn-secondary">
+      Cancel
+    </button>
+  </div>
+
+  <!-- Manage IT Team Modal -->
+  <div x-show="showTeamModal" x-cloak class="fixed inset-0 z-50 bg-black/55 backdrop-blur-xs flex items-center justify-center p-4">
+    <div @click.away="showTeamModal = false; editingMember = null"
+         class="nt-card nt-glass shadow-2xl max-w-2xl w-full p-5 max-h-[90vh] overflow-y-auto space-y-5">
+      <div class="flex items-center justify-between pb-3 border-b nt-divider">
+        <div>
+          <h3 class="text-base font-bold">Manage IT Team Members</h3>
+          <p class="text-xs nt-muted mt-0.5">Add, edit, or deactivate technicians available in the Manager Ticket Dispatch workload strip and assignment dropdowns.</p>
+        </div>
+        <button type="button" @click="showTeamModal = false; editingMember = null" class="p-1.5 nt-btn-secondary">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Existing Team Members List -->
+      <div class="border nt-divider rounded-lg divide-y nt-divider">
+        {% for m in all_members %}
+        <div class="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <span class="w-8 h-8 rounded-lg flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0"
+                  style="background: {{ 'linear-gradient(135deg, #0A3D6B 0%, #00B4F0 100%)' if m.is_active else '#64748B' }};">
+              {{ m.initials }}
+            </span>
+            <div class="min-w-0">
+              <div class="font-semibold flex items-center gap-2">
+                <span>{{ m.full_name }}</span>
+                <span class="px-1.5 py-0.2 rounded text-[10px] font-medium"
+                      style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if m.is_active else 'background-color: var(--nt-hover); color: var(--nt-text-3);' }}">
+                  {{ 'Active' if m.is_active else 'Inactive' }}
+                </span>
+              </div>
+              <div class="text-[11px] nt-muted">
+                {{ m.role_specialty }}{% if m.email_or_ext %} • {{ m.email_or_ext }}{% endif %}{% if m.telegram_chat_id %} • TG: <span class="font-mono">{{ m.telegram_chat_id }}</span>{% endif %}
+              </div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button"
+                    @click='openEditMember({
+                      id: {{ m.id }},
+                      full_name: {{ m.full_name | tojson }},
+                      role_specialty: {{ m.role_specialty | tojson }},
+                      email_or_ext: {{ (m.email_or_ext or "") | tojson }},
+                      telegram_chat_id: {{ (m.telegram_chat_id or "") | tojson }},
+                      is_active: {{ "true" if m.is_active else "false" }}
+                    })'
+                    class="px-2 py-1 text-[11px] nt-btn-secondary">Edit</button>
+            <form method="post" action="/team/{{ m.id }}/toggle" class="inline">
+              <button type="submit" class="px-2 py-1 text-[11px] nt-btn-secondary">
+                {{ 'Deactivate' if m.is_active else 'Activate' }}
+              </button>
+            </form>
+            <form method="post" action="/team/{{ m.id }}/delete" class="inline"
+                  onsubmit="return confirm('Remove {{ m.full_name }} from IT Team? Their assigned tickets will become unassigned.');">
+              <button type="submit" class="px-2 py-1 text-[11px] nt-btn-danger">Del</button>
+            </form>
+          </div>
+        </div>
+        {% else %}
+        <div class="p-4 text-center text-xs nt-muted">No IT team members configured yet.</div>
+        {% endfor %}
+      </div>
+
+      <!-- Inline Edit Member Form (shown when Edit clicked) -->
+      <template x-if="editingMember">
+        <form method="post" :action="'/team/' + editingMember.id + '/edit'"
+              class="p-4 rounded-lg border space-y-3" style="background-color: var(--nt-subtle); border-color: var(--nt-accent);">
+          <div class="flex items-center justify-between">
+            <h4 class="text-xs font-bold">Edit Technician: <span x-text="editingMember.full_name"></span></h4>
+            <button type="button" @click="editingMember = null" class="text-xs nt-muted hover:underline">Cancel Edit</button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] nt-muted mb-1">Full Name *</label>
+              <input type="text" name="full_name" required x-model="editingMember.full_name" class="w-full px-2.5 py-1.5 text-xs nt-input" />
+            </div>
+            <div>
+              <label class="block text-[11px] nt-muted mb-1">Role / Specialty *</label>
+              <input type="text" name="role_specialty" required x-model="editingMember.role_specialty" list="specialty-list" class="w-full px-2.5 py-1.5 text-xs nt-input" />
+            </div>
+            <div>
+              <label class="block text-[11px] nt-muted mb-1">Email / Extension</label>
+              <input type="text" name="email_or_ext" x-model="editingMember.email_or_ext" class="w-full px-2.5 py-1.5 text-xs nt-input" />
+            </div>
+            <div>
+              <label class="block text-[11px] nt-muted mb-1">Telegram Chat ID (Optional Direct Ping)</label>
+              <input type="text" name="telegram_chat_id" x-model="editingMember.telegram_chat_id" placeholder="e.g. 512345678" class="w-full px-2.5 py-1.5 text-xs font-mono nt-input" />
+            </div>
+          </div>
+          <div class="flex items-center justify-between">
+            <label class="inline-flex items-center gap-2 text-xs nt-muted">
+              <input type="checkbox" name="is_active" value="on" x-model="editingMember.is_active" class="rounded" />
+              Active (available for assignment)
+            </label>
+            <button type="submit" class="px-3 py-1.5 text-xs nt-btn-primary">Save Technician</button>
+          </div>
+        </form>
+      </template>
+
+      <!-- Add New Team Member Form -->
+      <form method="post" action="/team" class="p-4 rounded-lg border nt-divider space-y-3" style="background-color: var(--nt-subtle);">
+        <h4 class="text-xs font-bold">Add New IT Technician</h4>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] nt-muted mb-1">Full Name *</label>
+            <input type="text" name="full_name" required placeholder="e.g. Omar Al-Qahtani" class="w-full px-2.5 py-1.5 text-xs nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] nt-muted mb-1">Role / Specialty *</label>
+            <input type="text" name="role_specialty" required placeholder="e.g. Network Engineer" list="specialty-list" class="w-full px-2.5 py-1.5 text-xs nt-input" />
+            <datalist id="specialty-list">
+              {% for sp in specialties %}<option value="{{ sp }}">{% endfor %}
+            </datalist>
+          </div>
+          <div>
+            <label class="block text-[11px] nt-muted mb-1">Email / Extension</label>
+            <input type="text" name="email_or_ext" placeholder="omar@alsaiq.local • Ext 105" class="w-full px-2.5 py-1.5 text-xs nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] nt-muted mb-1">Telegram Chat ID (Optional)</label>
+            <input type="text" name="telegram_chat_id" placeholder="Direct dispatch alerts" class="w-full px-2.5 py-1.5 text-xs font-mono nt-input" />
+          </div>
+        </div>
+        <div class="flex justify-end">
+          <button type="submit" class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs nt-btn-primary">
+            <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Add Technician
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Raise New Ticket Modal -->
+  <div x-show="showNew" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div @click.away="showNew = false" class="nt-card shadow-xl max-w-lg w-full p-5 max-h-[92vh] overflow-y-auto">
+      <h3 class="text-base font-semibold mb-4">Raise Support Ticket</h3>
+      <form method="post" action="/tickets" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Linked Device</label>
+          <select name="device_id" x-model="selectedDeviceId" @change="syncDevice($event.target)" class="w-full px-3 py-1.5 text-sm nt-input">
+            <option value="" data-hostname="" data-ip="" data-vlan="" data-specs="">-- Optional: Select a device --</option>
+            {% for d in devices %}
+              <option value="{{ d.id }}"
+                      data-hostname="{{ d.hostname }}"
+                      data-ip="{{ d.ip_address }}"
+                      data-vlan="{{ ('VLAN ' ~ d.vlan.vlan_id ~ ' - ' ~ d.vlan.name) if d.vlan else '' }}"
+                      data-specs="{{ d.hardware_summary }}"
+                      {{ 'selected' if prefill_device and prefill_device.id == d.id else '' }}>
+                {{ d.hostname }} ({{ d.ip_address }}) {{ ('— VLAN ' ~ d.vlan.vlan_id) if d.vlan else '' }}
+              </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">Device Name</label>
+            <input type="text" name="device_name" x-model="deviceName" placeholder="HR-WS-04" class="w-full px-2.5 py-1.5 text-xs nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">IP Address</label>
+            <input type="text" name="ip_address" x-model="ipAddress" placeholder="192.168.10.22" class="w-full px-2.5 py-1.5 text-xs font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">VLAN</label>
+            <input type="text" name="vlan_label" x-model="vlanLabel" placeholder="VLAN 10" class="w-full px-2.5 py-1.5 text-xs nt-input" />
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-medium nt-muted mb-1">Captured Hardware Specs Snapshot</label>
+          <textarea name="hardware_specs" rows="2" x-model="hardwareSpecs" placeholder="Model, Serial, OS, CPU, RAM, Storage..." class="w-full px-2.5 py-1.5 text-xs font-mono nt-input"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Subject / Issue Title *</label>
+          <input type="text" name="title" required placeholder="e.g. Workstation offline or ERP certificate expired" class="w-full px-3 py-1.5 text-sm nt-input" />
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Requester</label>
+            <input type="text" name="requester" value="IT Admin" class="w-full px-2.5 py-1.5 text-xs nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Department</label>
+            <select name="department" class="w-full px-2.5 py-1.5 text-xs nt-input">
+              {% for dept in departments %}<option value="{{ dept }}">{{ dept }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Source</label>
+            <select name="source" class="w-full px-2.5 py-1.5 text-xs nt-input">
+              {% for src in sources %}<option value="{{ src }}">{{ src }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Category *</label>
+            <select name="category" class="w-full px-2.5 py-1.5 text-xs nt-input">
+              {% for cat in categories %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Priority *</label>
+            <select name="priority" class="w-full px-2.5 py-1.5 text-xs nt-input">
+              {% for pr in priorities %}<option value="{{ pr }}" {{ 'selected' if pr == 'Medium' else '' }}>{{ pr }}</option>{% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Assign To (Optional)</label>
+            <select name="assigned_to_id" class="w-full px-2.5 py-1.5 text-xs nt-input">
+              <option value="">Unassigned</option>
+              {% for m in active_members %}
+                <option value="{{ m.id }}">{{ m.full_name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Full Issue Description</label>
+          <textarea name="description" rows="2" placeholder="Symptoms, affected services, user impact..." class="w-full px-3 py-1.5 text-sm nt-input"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Manager Instruction Note (Optional)</label>
+          <input type="text" name="manager_instructions" placeholder="e.g. Check switch port on VLAN 10 first" class="w-full px-3 py-1.5 text-xs nt-input" />
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="showNew = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Cancel</button>
+          <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Create Ticket</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

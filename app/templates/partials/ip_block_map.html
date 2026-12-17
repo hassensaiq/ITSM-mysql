@@ -1,0 +1,44 @@
+{% if scan_summary is defined and scan_summary %}
+<div class="mb-3 rounded-md px-3.5 py-2 text-xs font-medium flex items-center gap-2 border"
+     style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text); border-color: var(--nt-border);">
+  <i data-lucide="check-circle-2" class="w-4 h-4 flex-shrink-0"></i>
+  <span>{{ scan_summary }}</span>
+</div>
+{% endif %}
+
+<div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+  <div class="text-xs nt-muted">
+    <span class="font-semibold" style="color: var(--nt-text);">VLAN {{ selected_vlan.vlan_id }} — {{ selected_vlan.name }}</span>
+    <span class="font-mono ml-1.5" style="color: var(--nt-accent-text);">{{ selected_vlan.subnet_cidr }}</span>
+    <span class="ml-2 nt-subtle-text tabular-nums">({{ ipam.counts.Used }} Used • {{ ipam.counts.Reserved }} Reserved • {{ ipam.counts.Available }} Available)</span>
+  </div>
+  <div class="flex flex-wrap items-center gap-3 text-[11px] nt-subtle-text">
+    <span class="flex items-center gap-1.5">
+      <span class="w-2.5 h-2.5 rounded-[3px] border nt-divider" style="background-color: var(--nt-subtle);"></span> Available
+    </span>
+    <span class="flex items-center gap-1.5">
+      <span class="w-2.5 h-2.5 rounded-[3px]" style="background-color: var(--nt-accent);"></span> Active
+    </span>
+    <span class="flex items-center gap-1.5">
+      <span class="w-2.5 h-2.5 rounded-[3px] border" style="background-color: var(--nt-warn-bg); border-color: var(--nt-warn-dot);"></span> Reserved
+    </span>
+    <span class="flex items-center gap-1.5">
+      <span class="w-2.5 h-2.5 rounded-[3px] border" style="background-color: var(--nt-err-bg); border-color: var(--nt-err-dot);"></span> Offline
+    </span>
+  </div>
+</div>
+
+<div class="grid grid-cols-8 sm:grid-cols-16 md:grid-cols-16 lg:grid-cols-[repeat(24,minmax(0,1fr))] gap-1">
+  {% for row in filtered_rows %}
+    <button type="button"
+            hx-get="/vlans/{{ selected_vlan.id }}/ip-drawer?ip={{ row.ip_address }}"
+            hx-target="#global-drawer-content"
+            hx-swap="innerHTML"
+            @click="$dispatch('open-drawer')"
+            title="{{ row.ip_address }} — {{ row.hostname or row.status }}{% if row.device %} ({{ row.device.status }}){% endif %}"
+            class="h-7 rounded-[4px] text-[10px] font-mono font-medium flex items-center justify-center transition hover:opacity-85 tabular-nums"
+            style="{% if row.block_state == 'Offline' %}background-color: var(--nt-err-bg); color: var(--nt-err); border: 1px solid var(--nt-err-dot);{% elif row.block_state == 'Active' %}background-color: var(--nt-accent); color: #FFFFFF; border: 1px solid transparent;{% elif row.block_state == 'Reserved' %}background-color: var(--nt-warn-bg); color: var(--nt-warn); border: 1px solid var(--nt-warn-dot);{% else %}background-color: var(--nt-subtle); color: var(--nt-text-3); border: 1px solid var(--nt-border);{% endif %}">
+      .{{ row.octet }}
+    </button>
+  {% endfor %}
+</div>

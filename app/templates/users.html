@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+{% block title %}IT Staff Users — NetTrack{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showAddUser: false,
+  showEditUser: false,
+  editU: { id: '', username: '', full_name: '', role: 'Technician', is_active: true },
+  openEdit(u) { this.editU = u; this.showEditUser = true; }
+}">
+  <!-- Command Header -->
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 mb-5 border-b nt-divider">
+    <div>
+      <h1 class="text-xl font-bold tracking-tight">IT Staff Accounts &amp; Role Access</h1>
+      <p class="text-xs nt-muted mt-0.5">Manage individual Admin and Technician logins. Every ticket update and Live Remote Screen session records the signed-in technician's name.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 self-start">
+      {% if admin_auth_enabled %}
+        <form method="post" action="/users/toggle-auth" class="inline"
+              onsubmit="return confirm('Disable login lock and reopen NetTrack to the LAN?');">
+          <input type="hidden" name="enable" value="false" />
+          <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-danger">
+            <i data-lucide="lock-open" class="w-3.5 h-3.5"></i> Disable Login Lock
+          </button>
+        </form>
+      {% else %}
+        <form method="post" action="/users/toggle-auth" class="inline">
+          <input type="hidden" name="enable" value="true" />
+          <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+            <i data-lucide="lock" class="w-3.5 h-3.5"></i> Enable Login Lock
+          </button>
+        </form>
+      {% endif %}
+      <button type="button" @click="showAddUser = true"
+              class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs nt-btn-primary">
+        <i data-lucide="user-plus" class="w-3.5 h-3.5"></i> Add IT Staff User
+      </button>
+    </div>
+  </div>
+
+  <!-- Auth Status & Role Permissions Overview -->
+  <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5 mb-5">
+    <div class="nt-card p-4" style="border-left: 3px solid {{ 'var(--nt-ok)' if admin_auth_enabled else 'var(--nt-warn)' }};">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold">Login Protection Status</span>
+        <span class="px-2 py-0.5 rounded text-[10px] font-semibold uppercase"
+              style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if admin_auth_enabled else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' }}">
+          {{ 'Active (Protected)' if admin_auth_enabled else 'Unlocked (LAN Open)' }}
+        </span>
+      </div>
+      <p class="text-[11px] nt-muted mt-1.5 leading-relaxed">
+        Employee Ticket Portal (<code class="font-mono">/submit-ticket</code>) and PC Inventory / Live Remote Agents always stay public.
+      </p>
+    </div>
+
+    <div class="nt-card p-4">
+      <div class="flex items-center gap-2 text-xs font-semibold">
+        <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold" style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">Admin</span>
+        Full System Access
+      </div>
+      <p class="text-[11px] nt-muted mt-1.5 leading-relaxed">
+        Full access to Dashboard, VLANs, Devices, Tickets, Live Screen, <strong>Credentials Vault</strong>, <strong>Backups</strong>, <strong>Settings</strong>, and <strong>IT Staff Users</strong>.
+      </p>
+    </div>
+
+    <div class="nt-card p-4">
+      <div class="flex items-center gap-2 text-xs font-semibold">
+        <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold nt-muted" style="background-color: var(--nt-hover);">Technician</span>
+        IT Helpdesk Access
+      </div>
+      <p class="text-[11px] nt-muted mt-1.5 leading-relaxed">
+        Access to Dashboard, VLANs, Devices, Support Tickets, Knowledge Base &amp; Live Remote Screen. Cannot view/edit Vault, Settings, or Users.
+      </p>
+    </div>
+  </div>
+
+  <!-- Staff Users Table -->
+  <div class="nt-card overflow-hidden">
+    <div class="overflow-x-auto">
+      <table class="min-w-full text-xs">
+        <thead class="nt-thead">
+          <tr>
+            <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Staff Member</th>
+            <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Username</th>
+            <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Role</th>
+            <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Status</th>
+            <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Last Sign-In</th>
+            <th class="px-4 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y nt-divider">
+          {% for u in users %}
+          <tr class="nt-row-hover transition">
+            <td class="px-4 py-3 font-semibold text-[13px]">
+              {{ u.full_name }}
+              {% if current_admin_user and current_admin_user == u.username %}
+                <span class="ml-1.5 px-1.5 py-0.5 rounded text-[10px] font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">You</span>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3 font-mono" style="color: var(--nt-accent-text);">{{ u.username }}</td>
+            <td class="px-4 py-3">
+              <span class="px-2 py-0.5 rounded text-[11px] font-semibold"
+                    style="{{ 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);' if u.role == 'Admin' else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+                {{ u.role }}
+              </span>
+            </td>
+            <td class="px-4 py-3">
+              {% if u.is_active %}
+                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
+                  <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-ok-dot);"></span> Active
+                </span>
+              {% else %}
+                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-err-bg); color: var(--nt-err);">
+                  <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-err-dot);"></span> Disabled
+                </span>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3 font-mono text-[11px] nt-subtle-text tabular-nums">
+              {{ u.last_login_at.strftime('%Y-%m-%d %H:%M UTC') if u.last_login_at else 'Never' }}
+            </td>
+            <td class="px-4 py-3 text-right whitespace-nowrap">
+              <div class="inline-flex items-center gap-1.5">
+                <button type="button"
+                        @click='openEdit({
+                          id: {{ u.id }},
+                          username: {{ u.username | tojson }},
+                          full_name: {{ u.full_name | tojson }},
+                          role: {{ u.role | tojson }},
+                          is_active: {{ "true" if u.is_active else "false" }}
+                        })'
+                        class="px-2.5 py-1 text-[11px] nt-btn-secondary">
+                  Edit / Reset Password
+                </button>
+                <form method="post" action="/users/{{ u.id }}/delete" class="inline"
+                      onsubmit="return confirm('Permanently delete staff user {{ u.username }}?');">
+                  <button type="submit" class="px-2 py-1 text-[11px] nt-btn-danger">Delete</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="6" class="px-4 py-10 text-center text-xs nt-muted">
+              No IT staff users created yet. Click <strong>Add IT Staff User</strong> to create your first Admin account.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Add User Modal -->
+  <div x-show="showAddUser" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div @click.away="showAddUser = false" class="nt-card shadow-xl max-w-md w-full p-5">
+      <h3 class="text-base font-semibold mb-4">Add IT Staff Account</h3>
+      <form method="post" action="/users" class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Username *</label>
+            <input type="text" name="username" required placeholder="e.g. ahmed.it"
+                   class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Role *</label>
+            <select name="role" class="w-full px-3 py-1.5 text-sm nt-input">
+              {% for r in roles %}
+                <option value="{{ r }}" {{ 'selected' if r == 'Technician' else '' }}>{{ r }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Full Name *</label>
+          <input type="text" name="full_name" required placeholder="e.g. Ahmed Al-Mansoor"
+                 class="w-full px-3 py-1.5 text-sm nt-input" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Password *</label>
+            <input type="password" name="password" minlength="6" required placeholder="Min 6 chars"
+                   class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Confirm Password *</label>
+            <input type="password" name="confirm_password" minlength="6" required placeholder="Repeat password"
+                   class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="showAddUser = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Cancel</button>
+          <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Create User</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit / Reset Password Modal -->
+  <div x-show="showEditUser" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div @click.away="showEditUser = false" class="nt-card shadow-xl max-w-md w-full p-5">
+      <h3 class="text-base font-semibold mb-1">Edit Staff User</h3>
+      <p class="text-xs nt-muted mb-4">Username: <span class="font-mono font-semibold" x-text="editU.username"></span></p>
+      <form method="post" :action="'/users/' + editU.id + '/edit'" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Full Name *</label>
+          <input type="text" name="full_name" required x-model="editU.full_name" class="w-full px-3 py-1.5 text-sm nt-input" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Role *</label>
+          <select name="role" x-model="editU.role" class="w-full px-3 py-1.5 text-sm nt-input">
+            {% for r in roles %}
+              <option value="{{ r }}">{{ r }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Reset Password (Optional)</label>
+          <input type="password" name="new_password" minlength="6" placeholder="Leave blank to keep current password"
+                 class="w-full px-3 py-1.5 text-sm nt-input" />
+        </div>
+        <label class="flex items-center gap-2 text-xs nt-muted cursor-pointer">
+          <input type="checkbox" name="is_active" value="on" x-model="editU.is_active" class="rounded" />
+          <span>Account Active (unchecking revokes login immediately)</span>
+        </label>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="showEditUser = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Cancel</button>
+          <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

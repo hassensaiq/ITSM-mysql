@@ -1,0 +1,9 @@
+{% if other_viewers %}
+<div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold border"
+     style="background-color: var(--nt-warn-bg); color: var(--nt-warn); border-color: var(--nt-warn-dot);"
+     title="Collision detection: another IT staff member has this ticket open right now">
+  <span class="w-2 h-2 rounded-full animate-ping" style="background-color: var(--nt-warn-dot);"></span>
+  <i data-lucide="eye" class="w-3.5 h-3.5"></i>
+  <span>Currently being viewed by {{ other_viewers | join(', ') }}</span>
+</div>
+{% endif %}

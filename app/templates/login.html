@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ALSAIQ IT Solutions — Sign In</title>
+  <link rel="icon" type="image/png" href="/static/brand/favicon.png" />
+  <script>
+    (function () {
+      if (localStorage.getItem('nettrack-theme') === 'dark') {
+        document.documentElement.classList.add('dark');
+      }
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      --nt-canvas: #F2F7FC;
+      --nt-surface: #FFFFFF;
+      --nt-subtle: #F6FAFE;
+      --nt-border: #D8E7F4;
+      --nt-border-strong: #B6D2E9;
+      --nt-text: #0A192F;
+      --nt-text-2: #365271;
+      --nt-text-3: #647F9E;
+      --nt-accent: #0088CC;
+      --nt-accent-soft: #E5F6FE;
+      --nt-cyan: #00B4F0;
+      --nt-err: #DC2626;
+      --nt-err-bg: #FEF2F2;
+      --nt-ok: #059669;
+      --nt-ok-bg: #ECFDF5;
+    }
+    html.dark {
+      --nt-canvas: #061120;
+      --nt-surface: #0D2038;
+      --nt-subtle: #112844;
+      --nt-border: #193554;
+      --nt-border-strong: #264B73;
+      --nt-text: #F0F7FF;
+      --nt-text-2: #9BB8D4;
+      --nt-text-3: #6A89A8;
+      --nt-accent: #00B4F0;
+      --nt-accent-soft: rgba(0, 180, 240, 0.16);
+      --nt-cyan: #22D3EE;
+      --nt-err: #FB7185;
+      --nt-err-bg: rgba(244, 63, 94, 0.15);
+      --nt-ok: #34D399;
+      --nt-ok-bg: rgba(16, 185, 129, 0.14);
+    }
+    body {
+      background: radial-gradient(circle at top, rgba(0, 180, 240, 0.12), transparent 55%), var(--nt-canvas);
+      color: var(--nt-text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    }
+    .nt-card {
+      background-color: var(--nt-surface);
+      border: 1px solid var(--nt-border);
+      border-radius: 14px;
+      box-shadow: 0 12px 36px rgba(10, 25, 47, 0.10);
+    }
+    html.dark .nt-card {
+      box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
+    }
+    .nt-input {
+      background-color: var(--nt-surface);
+      color: var(--nt-text);
+      border: 1px solid var(--nt-border-strong);
+      border-radius: 7px;
+    }
+    .nt-input:focus {
+      outline: none;
+      border-color: var(--nt-accent);
+      box-shadow: 0 0 0 2px var(--nt-accent-soft);
+    }
+    .nt-btn-primary {
+      background: linear-gradient(135deg, #0A3D6B 0%, #0077C2 55%, #00B4F0 100%);
+      color: #FFFFFF;
+      border-radius: 7px;
+      font-weight: 600;
+      transition: filter 0.12s;
+    }
+    html.dark .nt-btn-primary {
+      background: linear-gradient(135deg, #009CE0 0%, #22D3EE 100%);
+      color: #061120;
+    }
+    .nt-btn-primary:hover { filter: brightness(1.08); }
+  </style>
+</head>
+<body class="min-h-full flex flex-col items-center justify-center p-4">
+  <div class="w-full max-w-sm space-y-5">
+    <div class="nt-card overflow-hidden">
+      <!-- Branded ALSAIQ Logo Crest -->
+      <div class="px-6 pt-6 pb-5 text-center border-b" style="background-color: #FFFFFF; border-color: var(--nt-border);">
+        <img src="/static/brand/logo_full.png" alt="ALSAIQ IT Solutions — الصائغ لتقنية المعلومات"
+             class="h-32 mx-auto object-contain" />
+        <p class="text-[11px] font-medium mt-2 tracking-wide uppercase" style="color: #365271;">
+          IT Operations &amp; Infrastructure Console
+        </p>
+      </div>
+
+      <div class="p-6 space-y-4">
+        <div class="text-center">
+          <h1 class="text-sm font-semibold">Sign in with your IT staff account</h1>
+          <p class="text-[11px] mt-0.5" style="color: var(--nt-text-3);">Admin &amp; Technician role-based access</p>
+        </div>
+
+        {% if err %}
+          <div class="rounded-md px-3 py-2 text-xs font-medium" style="background-color: var(--nt-err-bg); color: var(--nt-err);">
+            {{ err }}
+          </div>
+        {% endif %}
+        {% if msg %}
+          <div class="rounded-md px-3 py-2 text-xs font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
+            {{ msg }}
+          </div>
+        {% endif %}
+
+        <form method="post" action="/login" class="space-y-3.5">
+          <input type="hidden" name="next_url" value="{{ next_url or '/dashboard' }}" />
+          <div>
+            <label for="username" class="block text-xs font-medium mb-1" style="color: var(--nt-text-2);">Username</label>
+            <input id="username" type="text" name="username" required autofocus
+                   value="{{ default_username or '' }}"
+                   placeholder="Enter your username (e.g. admin)"
+                   class="w-full px-3 py-2 text-sm nt-input" />
+          </div>
+          <div>
+            <label for="password" class="block text-xs font-medium mb-1" style="color: var(--nt-text-2);">Password</label>
+            <input id="password" type="password" name="password" required
+                   placeholder="Enter your password"
+                   class="w-full px-3 py-2 text-sm nt-input" />
+          </div>
+          <button type="submit" class="w-full py-2.5 px-4 text-sm nt-btn-primary flex items-center justify-center gap-2 shadow-sm">
+            <i data-lucide="log-in" class="w-4 h-4"></i>
+            Sign In
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div class="text-center space-y-1.5">
+      <a href="/submit-ticket" class="inline-flex items-center gap-1.5 text-xs font-semibold hover:underline" style="color: var(--nt-accent);">
+        <i data-lucide="life-buoy" class="w-3.5 h-3.5"></i>
+        Employee? Open Self-Service Ticket Portal →
+      </a>
+      <div class="text-[11px]" style="color: var(--nt-text-3);">ALSAIQ IT Solutions • الصائغ لتقنية المعلومات</div>
+    </div>
+  </div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) lucide.createIcons();
+    });
+  </script>
+</body>
+</html>

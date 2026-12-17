@@ -1,0 +1,127 @@
+{% if scan_summary %}
+<div class="mb-4 rounded-md px-4 py-2.5 text-xs font-medium flex items-center gap-2 border"
+     style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text); border-color: var(--nt-border);">
+  <i data-lucide="check-circle-2" class="w-4 h-4 flex-shrink-0"></i>
+  <span>{{ scan_summary }}</span>
+</div>
+{% endif %}
+
+{% if ipam.subnet_info.truncated %}
+<div class="mb-4 rounded-md px-4 py-2 text-xs border"
+     style="background-color: var(--nt-warn-bg); color: var(--nt-warn); border-color: var(--nt-border);">
+  Showing first {{ ipam.subnet_info.usable_ips | length }} of {{ ipam.subnet_info.total_usable }} usable hosts in {{ selected_vlan.subnet_cidr }}.
+</div>
+{% endif %}
+
+<!-- Subnet Summary & Counters -->
+<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+  <div class="nt-card p-3.5">
+    <div class="text-xs font-medium nt-muted">Active / Used IPs</div>
+    <div class="mt-1 text-2xl font-semibold font-mono tabular-nums" style="color: var(--nt-accent-text);">{{ ipam.counts.Used }}</div>
+  </div>
+  <div class="nt-card p-3.5">
+    <div class="text-xs font-medium nt-muted">Available IPs</div>
+    <div class="mt-1 text-2xl font-semibold font-mono tabular-nums" style="color: var(--nt-ok);">{{ ipam.counts.Available }}</div>
+  </div>
+  <div class="nt-card p-3.5">
+    <div class="text-xs font-medium nt-muted">Reserved / Offline</div>
+    <div class="mt-1 text-2xl font-semibold font-mono tabular-nums" style="color: var(--nt-warn);">
+      {{ ipam.counts.Reserved }}
+      <span class="text-xs font-medium" style="color: var(--nt-err);">/ {{ ipam.counts.Offline }} off</span>
+    </div>
+  </div>
+  <div class="nt-card p-3.5">
+    <div class="text-xs font-medium nt-muted">Utilization</div>
+    <div class="mt-1 text-2xl font-semibold font-mono tabular-nums">{{ ipam.utilization_pct }}%</div>
+  </div>
+</div>
+
+<!-- Visual Color-Coded IP Block Map -->
+<div class="nt-card p-4 mb-4">
+  {% include "partials/ip_block_map.html" %}
+</div>
+
+<!-- Detailed IPAM Table -->
+<div class="nt-card overflow-hidden">
+  <div class="overflow-x-auto max-h-[540px] overflow-y-auto">
+    <table class="min-w-full text-xs">
+      <thead class="nt-thead sticky top-0 z-10">
+        <tr>
+          <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">IP Address</th>
+          <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Status</th>
+          <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Hostname / Device</th>
+          <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">MAC &amp; Vendor</th>
+          <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Ports / Notes</th>
+          <th class="px-4 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Inspect</th>
+        </tr>
+      </thead>
+      <tbody class="divide-y nt-divider">
+        {% for row in filtered_rows %}
+        <tr hx-get="/vlans/{{ selected_vlan.id }}/ip-drawer?ip={{ row.ip_address }}"
+            hx-target="#global-drawer-content"
+            hx-swap="innerHTML"
+            @click="$dispatch('open-drawer')"
+            class="nt-row-hover cursor-pointer transition">
+          <td class="px-4 py-2.5 font-mono text-xs font-semibold whitespace-nowrap tabular-nums">
+            {{ row.ip_address }}
+            {% if row.is_gateway %}
+              <span class="ml-1 px-1.5 py-0.5 text-[10px] rounded font-sans font-medium nt-muted" style="background-color: var(--nt-hover);">GW</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-2.5 whitespace-nowrap">
+            {% if row.block_state == 'Offline' %}
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-err-bg); color: var(--nt-err);">
+                <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-err-dot);"></span> Offline
+              </span>
+            {% elif row.status == 'Used' %}
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">
+                <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-accent);"></span> Used
+              </span>
+            {% elif row.status == 'Reserved' %}
+              <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-warn-bg); color: var(--nt-warn);">
+                <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-warn-dot);"></span> Reserved
+              </span>
+            {% else %}
+              <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium nt-muted" style="background-color: var(--nt-hover);">Available</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-2.5">
+            {% if row.device %}
+              <span class="font-medium">{{ row.device.hostname }}</span>
+              {% if row.device.manufacturer_model or row.device.ram_gb %}
+                <div class="text-[11px] nt-subtle-text">
+                  {{ row.device.manufacturer_model }}
+                  {% if row.device.ram_gb %} • {{ row.device.ram_gb | round(0) | int }}GB RAM{% endif %}
+                </div>
+              {% endif %}
+            {% elif row.hostname %}
+              <span>{{ row.hostname }}</span>
+            {% else %}
+              <span class="nt-subtle-text">—</span>
+            {% endif %}
+          </td>
+          <td class="px-4 py-2.5 whitespace-nowrap">
+            <div class="font-mono text-xs nt-muted">{{ row.mac_address or '—' }}</div>
+            {% if row.vendor %}
+              <div class="text-[11px] nt-subtle-text">{{ row.vendor }}</div>
+            {% endif %}
+          </td>
+          <td class="px-4 py-2.5 text-xs nt-muted max-w-xs">
+            {% if row.open_ports %}
+              <div class="font-mono text-[11px]" style="color: var(--nt-accent-text);">Ports: {{ row.open_ports }}</div>
+            {% endif %}
+            <div class="truncate">{{ row.note or '—' }}</div>
+          </td>
+          <td class="px-4 py-2.5 text-right whitespace-nowrap text-xs font-medium" style="color: var(--nt-accent-text);">
+            Inspect →
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="6" class="px-4 py-8 text-center text-xs nt-muted">No IPs match the current filter.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>

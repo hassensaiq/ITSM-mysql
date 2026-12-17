@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}ALSAIQ IT Solutions — NetTrack Ops{% endblock %}</title>
+  <link rel="icon" type="image/png" href="/static/brand/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script>
+    (function () {
+      const saved = localStorage.getItem('nettrack-theme');
+      if (saved === 'dark') {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+    })();
+  </script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"Segoe UI Variable Text"', '"Segoe UI"', 'Inter', 'system-ui', 'sans-serif'],
+            mono: ['"SF Mono"', '"Cascadia Mono"', '"JetBrains Mono"', 'ui-monospace', 'Consolas', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+  <script src="https://unpkg.com/htmx.org@2.0.3"></script>
+  <script defer src="https://unpkg.com/alpinejs@3.14.3/dist/cdn.min.js"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    .htmx-indicator { display: none; }
+    .htmx-request .htmx-indicator,
+    .htmx-request.htmx-indicator { display: inline-flex; }
+
+    :root {
+      --nt-canvas: #F2F7FC;
+      --nt-sidebar: #FFFFFF;
+      --nt-surface: #FFFFFF;
+      --nt-subtle: #F6FAFE;
+      --nt-hover: #E6F2FB;
+      --nt-active: rgba(0, 149, 218, 0.11);
+      --nt-border: #D8E7F4;
+      --nt-border-strong: #B6D2E9;
+      --nt-text: #0A192F;
+      --nt-text-2: #365271;
+      --nt-text-3: #647F9E;
+      --nt-accent: #0088CC;
+      --nt-accent-hover: #006EA8;
+      --nt-accent-soft: #E5F6FE;
+      --nt-accent-text: #0077B6;
+      --nt-cyan: #00B4F0;
+      --nt-navy: #0A192F;
+      --nt-ok: #059669;
+      --nt-ok-bg: #ECFDF5;
+      --nt-ok-dot: #10B981;
+      --nt-err: #DC2626;
+      --nt-err-bg: #FEF2F2;
+      --nt-err-dot: #EF4444;
+      --nt-warn: #B45309;
+      --nt-warn-bg: #FFFBEB;
+      --nt-warn-dot: #F59E0B;
+    }
+
+    html.dark {
+      --nt-canvas: #061120;
+      --nt-sidebar: #0A192F;
+      --nt-surface: #0D2038;
+      --nt-subtle: #112844;
+      --nt-hover: #173456;
+      --nt-active: rgba(0, 194, 255, 0.15);
+      --nt-border: #193554;
+      --nt-border-strong: #264B73;
+      --nt-text: #F0F7FF;
+      --nt-text-2: #9BB8D4;
+      --nt-text-3: #6A89A8;
+      --nt-accent: #00B4F0;
+      --nt-accent-hover: #22D3EE;
+      --nt-accent-soft: rgba(0, 180, 240, 0.16);
+      --nt-accent-text: #38D4FF;
+      --nt-cyan: #22D3EE;
+      --nt-navy: #0A192F;
+      --nt-ok: #34D399;
+      --nt-ok-bg: rgba(16, 185, 129, 0.14);
+      --nt-ok-dot: #10B981;
+      --nt-err: #FB7185;
+      --nt-err-bg: rgba(244, 63, 94, 0.15);
+      --nt-err-dot: #F43F5E;
+      --nt-warn: #FBBF24;
+      --nt-warn-bg: rgba(245, 158, 11, 0.15);
+      --nt-warn-dot: #F59E0B;
+    }
+
+    body {
+      background-color: var(--nt-canvas);
+      color: var(--nt-text);
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    }
+
+    .nt-card {
+      background-color: var(--nt-surface);
+      border: 1px solid var(--nt-border);
+      border-radius: 10px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.02);
+    }
+    html.dark .nt-card {
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    }
+    html.dark .nt-glass {
+      background-color: rgba(13, 32, 56, 0.72);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-color: rgba(56, 212, 255, 0.16);
+    }
+
+    .nt-sidebar {
+      background-color: var(--nt-sidebar);
+      border-right: 1px solid var(--nt-border);
+    }
+
+    .nt-topbar {
+      background-color: rgba(242, 247, 252, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--nt-border);
+    }
+    html.dark .nt-topbar {
+      background-color: rgba(6, 17, 32, 0.86);
+    }
+
+    .nt-nav-item {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 7px 11px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--nt-text-2);
+      transition: background-color 0.12s, color 0.12s;
+    }
+    .nt-nav-item:hover {
+      background-color: var(--nt-hover);
+      color: var(--nt-text);
+    }
+    .nt-nav-item.active {
+      background-color: var(--nt-active);
+      color: var(--nt-accent-text);
+      font-weight: 600;
+    }
+    .nt-nav-item.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 6px;
+      bottom: 6px;
+      width: 3px;
+      border-radius: 2px;
+      background: linear-gradient(180deg, #00B4F0 0%, #0A5E9E 100%);
+    }
+
+    .nt-btn-primary {
+      background: linear-gradient(135deg, #0A3D6B 0%, #0077C2 55%, #00B4F0 100%);
+      color: #FFFFFF;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      font-weight: 500;
+      transition: filter 0.12s, transform 0.08s;
+    }
+    html.dark .nt-btn-primary {
+      background: linear-gradient(135deg, #009CE0 0%, #22D3EE 100%);
+      color: #061120;
+      font-weight: 600;
+    }
+    .nt-btn-primary:hover {
+      filter: brightness(1.08);
+    }
+
+    .nt-btn-secondary {
+      background-color: var(--nt-surface);
+      color: var(--nt-text);
+      border: 1px solid var(--nt-border-strong);
+      border-radius: 6px;
+      font-weight: 500;
+      transition: background-color 0.12s, border-color 0.12s;
+    }
+    .nt-btn-secondary:hover {
+      background-color: var(--nt-hover);
+    }
+
+    .nt-btn-danger {
+      background-color: var(--nt-surface);
+      color: var(--nt-err);
+      border: 1px solid var(--nt-border-strong);
+      border-radius: 6px;
+      font-weight: 500;
+      transition: background-color 0.12s, border-color 0.12s;
+    }
+    .nt-btn-danger:hover {
+      background-color: var(--nt-err-bg);
+      border-color: var(--nt-err);
+    }
+
+    .nt-input {
+      background-color: var(--nt-surface);
+      color: var(--nt-text);
+      border: 1px solid var(--nt-border-strong);
+      border-radius: 6px;
+    }
+    .nt-input:focus {
+      outline: none;
+      border-color: var(--nt-accent);
+      box-shadow: 0 0 0 2px var(--nt-accent-soft);
+    }
+
+    .nt-segmented {
+      background-color: var(--nt-hover);
+      border: 1px solid var(--nt-border);
+      border-radius: 7px;
+      padding: 2px;
+    }
+    .nt-seg-item {
+      border-radius: 5px;
+      color: var(--nt-text-2);
+      transition: background-color 0.12s, color 0.12s;
+    }
+    .nt-seg-item:hover {
+      color: var(--nt-text);
+    }
+    .nt-seg-item.active {
+      background-color: var(--nt-surface);
+      color: var(--nt-text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
+
+    .nt-thead {
+      background-color: var(--nt-subtle);
+      border-bottom: 1px solid var(--nt-border);
+    }
+    .nt-divider { border-color: var(--nt-border); }
+    .divide-y.nt-divider > :not([hidden]) ~ :not([hidden]) { border-color: var(--nt-border); }
+    .nt-row-hover:hover { background-color: var(--nt-subtle); }
+    .nt-muted { color: var(--nt-text-2); }
+    .nt-subtle-text { color: var(--nt-text-3); }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body class="h-full antialiased"
+      data-flash-msg="{{ msg or '' }}"
+      data-flash-err="{{ err or '' }}"
+      x-data="{
+        sidebarOpen: false,
+        darkMode: document.documentElement.classList.contains('dark'),
+        drawerOpen: false,
+        quickVlanModal: false,
+        quickScanModal: false,
+        changeMyPassModal: false,
+        searchFocused: false,
+        toasts: [],
+        toggleTheme() {
+          this.darkMode = !this.darkMode;
+          document.documentElement.classList.toggle('dark', this.darkMode);
+          localStorage.setItem('nettrack-theme', this.darkMode ? 'dark' : 'light');
+        },
+        addToast(message, type = 'success') {
+          if (!message) return;
+          const id = Date.now() + Math.random();
+          this.toasts.push({ id, message, type });
+          setTimeout(() => {
+            this.toasts = this.toasts.filter(t => t.id !== id);
+          }, 4200);
+        },
+        copyText(text, label = 'Copied to clipboard') {
+          navigator.clipboard.writeText(text).then(() => this.addToast(label, 'info'));
+        }
+      }"
+      x-init="
+        if ($el.dataset.flashMsg) addToast($el.dataset.flashMsg, 'success');
+        if ($el.dataset.flashErr) addToast($el.dataset.flashErr, 'error');
+        window.addEventListener('toast', (e) => addToast(e.detail?.message, e.detail?.type || 'success'));
+        window.addEventListener('open-drawer', () => { drawerOpen = true; });
+        window.addEventListener('close-drawer', () => { drawerOpen = false; });
+        document.addEventListener('keydown', (e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            $refs.globalSearch?.focus();
+            searchFocused = true;
+          }
+          if (e.key === 'Escape') {
+            drawerOpen = false;
+            searchFocused = false;
+          }
+        });
+      ">
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div x-show="sidebarOpen" x-cloak @click="sidebarOpen = false"
+       class="fixed inset-0 z-30 bg-black/35 backdrop-blur-xs lg:hidden"></div>
+
+  <!-- Fixed Left Sidebar (Microsoft Intune × macOS Neutral Sidebar) -->
+  <aside :class="sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
+         class="fixed inset-y-0 left-0 z-40 w-60 nt-sidebar flex flex-col transition-transform duration-150 ease-out">
+    <div class="h-16 px-3.5 py-2.5 border-b nt-divider flex items-center justify-between">
+      <a href="/dashboard" class="flex items-center gap-2.5 min-w-0">
+        <span class="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 p-1 shadow-sm"
+              style="background-color: #FFFFFF; border: 1px solid var(--nt-border);">
+          <img src="/static/brand/logo_mark.png" alt="ALSAIQ IT Solutions" class="w-full h-full object-contain" />
+        </span>
+        <div class="leading-tight min-w-0">
+          <div class="font-bold text-sm tracking-tight flex items-center gap-1.5" style="color: var(--nt-text);">
+            <span>ALSAI<span style="color: var(--nt-cyan);">Q</span></span>
+            <span class="px-1.5 py-0.2 text-[9px] font-semibold uppercase rounded" style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">IT Ops</span>
+          </div>
+          <div class="text-[10px] nt-subtle-text truncate">IT Solutions • الصائغ لتقنية المعلومات</div>
+        </div>
+      </a>
+      <button @click="sidebarOpen = false" class="lg:hidden p-1 rounded nt-muted hover:opacity-80">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <nav class="p-2.5 space-y-5 flex-1 overflow-y-auto">
+      <div>
+        <div class="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Infrastructure</div>
+        <div class="space-y-0.5">
+          <a href="/dashboard" class="nt-nav-item {{ 'active' if active_page == 'dashboard' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+              Dashboard
+            </span>
+          </a>
+
+          <a href="/vlans" class="nt-nav-item {{ 'active' if active_page == 'vlans' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="layers" class="w-4 h-4"></i>
+              VLANs &amp; IPAM
+            </span>
+            {% if nav_counts is defined %}
+              <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.vlans }}</span>
+            {% endif %}
+          </a>
+
+          <a href="/topology" class="nt-nav-item {{ 'active' if active_page == 'topology' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="git-fork" class="w-4 h-4"></i>
+              Network Topology
+            </span>
+          </a>
+
+          <a href="/devices" class="nt-nav-item {{ 'active' if active_page == 'devices' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="monitor" class="w-4 h-4"></i>
+              Devices &amp; Inventory
+            </span>
+            {% if nav_counts is defined %}
+              <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.devices }}</span>
+            {% endif %}
+          </a>
+        </div>
+      </div>
+
+      <div>
+        <div class="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Service Desk</div>
+        <div class="space-y-0.5">
+          <a href="/tickets" class="nt-nav-item {{ 'active' if active_page == 'tickets' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="inbox" class="w-4 h-4"></i>
+              Support Tickets
+            </span>
+            {% if nav_counts is defined %}
+              <span class="font-mono text-[11px] px-1.5 py-0.5 rounded font-semibold tabular-nums"
+                    style="{{ 'background-color: var(--nt-err-bg); color: var(--nt-err);' if nav_counts.open_tickets > 0 else 'color: var(--nt-text-3);' }}">
+                {{ nav_counts.open_tickets }}
+              </span>
+            {% endif %}
+          </a>
+
+          <a href="/kb" class="nt-nav-item {{ 'active' if active_page == 'kb' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="book-open" class="w-4 h-4"></i>
+              Knowledge Base
+            </span>
+            {% if nav_counts is defined and nav_counts.kb is defined %}
+              <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.kb }}</span>
+            {% endif %}
+          </a>
+
+          <a href="/submit-ticket" target="_blank" rel="noopener" class="nt-nav-item">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="external-link" class="w-4 h-4"></i>
+              Client Portal
+            </span>
+          </a>
+        </div>
+      </div>
+
+      {% if is_admin_role is not defined or is_admin_role %}
+      <div>
+        <div class="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Administration</div>
+        <div class="space-y-0.5">
+          <a href="/vault" class="nt-nav-item {{ 'active' if active_page == 'vault' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="key-round" class="w-4 h-4"></i>
+              Credentials Vault
+            </span>
+            {% if nav_counts is defined %}
+              <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.vault }}</span>
+            {% endif %}
+          </a>
+
+          <a href="/users" class="nt-nav-item {{ 'active' if active_page == 'users' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="users" class="w-4 h-4"></i>
+              IT Staff Users
+            </span>
+            {% if nav_counts is defined and nav_counts.users is defined %}
+              <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.users }}</span>
+            {% endif %}
+          </a>
+
+          <a href="/settings" class="nt-nav-item {{ 'active' if active_page == 'settings' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="settings" class="w-4 h-4"></i>
+              Settings
+            </span>
+          </a>
+        </div>
+      </div>
+      {% endif %}
+    </nav>
+
+    <!-- Quiet Bottom Status & Coverage Bar -->
+    <div class="px-3.5 py-3 border-t nt-divider space-y-2 text-[11px]">
+      {% if nav_counts is defined and nav_counts.devices > 0 %}
+      {% set nav_cov = ((nav_counts.fingerprinted / nav_counts.devices) * 100) | round(0) | int %}
+      <a href="/devices" class="block p-2 rounded-md border nt-divider transition hover:opacity-90" style="background-color: var(--nt-subtle);">
+        <div class="flex items-center justify-between mb-1">
+          <span class="font-medium nt-muted">Data Coverage</span>
+          <span class="font-mono font-semibold tabular-nums" style="color: var(--nt-accent-text);">{{ nav_cov }}%</span>
+        </div>
+        <div class="w-full h-1.5 rounded-full overflow-hidden" style="background-color: var(--nt-hover);">
+          <div class="h-1.5 rounded-full" style="width: {{ nav_cov }}%; background-color: var(--nt-accent);"></div>
+        </div>
+        <div class="mt-1 flex justify-between text-[10px] nt-subtle-text tabular-nums">
+          <span>{{ nav_counts.full_specs }} full</span>
+          <span>{{ nav_counts.fingerprinted }}/{{ nav_counts.devices }} enriched</span>
+        </div>
+      </a>
+      {% endif %}
+      <div class="flex items-center justify-between">
+        <span class="nt-subtle-text">Scanner Status</span>
+        {% if scanner_active %}
+          <span class="inline-flex items-center gap-1.5 font-medium" style="color: var(--nt-warn);">
+            <span class="w-1.5 h-1.5 rounded-full animate-pulse" style="background-color: var(--nt-warn-dot);"></span> Scanning
+          </span>
+        {% else %}
+          <span class="inline-flex items-center gap-1.5 font-medium" style="color: var(--nt-ok);">
+            <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-ok-dot);"></span> Ready
+          </span>
+        {% endif %}
+      </div>
+      <div class="flex items-center justify-between">
+        <span class="nt-subtle-text">Host Server</span>
+        <span class="font-mono nt-muted truncate max-w-[125px]" title="{{ server_lan_ip | default('localhost') }}:8008">
+          {{ server_lan_ip | default('localhost') }}
+        </span>
+      </div>
+      <div class="pt-1.5 border-t nt-divider space-y-1.5">
+        {% if admin_auth_enabled %}
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="inline-flex items-center gap-1 font-medium truncate" style="color: var(--nt-ok);" title="{{ current_user_fullname or current_admin_user }}">
+              <i data-lucide="lock" class="w-3 h-3 flex-shrink-0"></i>
+              <span class="truncate">{{ current_user_fullname or current_admin_user or 'Admin' }}</span>
+            </span>
+            <span class="px-1.5 py-0.2 rounded text-[9px] font-semibold uppercase flex-shrink-0"
+                  style="{{ 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);' if is_admin_role else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+              {{ current_user_role or 'Admin' }}
+            </span>
+          </div>
+          <div class="flex items-center justify-between">
+            <button type="button" @click="changeMyPassModal = true" class="text-[11px] nt-muted hover:underline">My Password</button>
+            <a href="/logout" class="text-[11px] font-medium hover:underline" style="color: var(--nt-err);">Sign Out</a>
+          </div>
+        {% else %}
+          <div class="flex items-center justify-between">
+            <span class="inline-flex items-center gap-1 nt-subtle-text">
+              <i data-lucide="lock-open" class="w-3 h-3"></i> Open LAN Mode
+            </span>
+            <a href="/users" class="text-[11px] font-medium hover:underline" style="color: var(--nt-accent-text);">Users →</a>
+          </div>
+        {% endif %}
+      </div>
+    </div>
+  </aside>
+
+  <!-- Main Workspace Shell -->
+  <div class="lg:pl-60 min-h-full flex flex-col">
+    <!-- Top Command Bar -->
+    <header class="sticky top-0 z-20 nt-topbar px-4 sm:px-6 py-2.5">
+      <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 flex-1 min-w-[220px] max-w-lg relative" @click.away="searchFocused = false">
+          <button @click="sidebarOpen = true" class="lg:hidden p-1.5 nt-btn-secondary">
+            <i data-lucide="menu" class="w-4 h-4"></i>
+          </button>
+
+          <!-- Global Instant Search -->
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-3.5 h-3.5 nt-subtle-text absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+            <input x-ref="globalSearch"
+                   type="search"
+                   name="q"
+                   placeholder="Search IP, hostname, MAC, serial, ticket ID..."
+                   hx-get="/api/search"
+                   hx-trigger="keyup changed delay:180ms, focus"
+                   hx-target="#global-search-results"
+                   @focus="searchFocused = true"
+                   class="w-full pl-8 pr-14 py-1.5 text-xs nt-input" />
+            <kbd class="hidden sm:inline-block absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono rounded nt-subtle-text border nt-divider" style="background-color: var(--nt-subtle);">
+              Ctrl+K
+            </kbd>
+
+            <div x-show="searchFocused" x-cloak
+                 id="global-search-results"
+                 class="absolute left-0 right-0 mt-1.5 nt-card shadow-lg max-h-96 overflow-y-auto z-50">
+            </div>
+          </div>
+        </div>
+
+        <!-- Restrained Enterprise Command Actions -->
+        <div class="flex items-center gap-1.5">
+          <button type="button" @click="quickVlanModal = true"
+                  class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs nt-btn-secondary">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add VLAN
+          </button>
+
+          <button type="button" @click="quickScanModal = true"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs nt-btn-secondary">
+            <i data-lucide="radar" class="w-3.5 h-3.5"></i> Scan Network
+          </button>
+
+          <a href="/devices/export"
+             @click="addToast('Exporting inventory workbook (.xlsx)...', 'info')"
+             class="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs nt-btn-secondary">
+            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export Excel
+          </a>
+
+          <button type="button"
+                  @click='copyText({{ client_portal_url | default("http://localhost:8008/submit-ticket") | tojson }}, "Copied Client Portal Link!")'
+                  title="Copy client self-service portal URL for LAN users"
+                  class="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs nt-btn-primary">
+            <i data-lucide="link" class="w-3.5 h-3.5"></i> Copy Client Portal Link
+          </button>
+
+          <button type="button" @click="toggleTheme()" title="Toggle Light / Dark Mode"
+                  class="p-1.5 nt-btn-secondary">
+            <i x-show="!darkMode" data-lucide="moon" class="w-3.5 h-3.5"></i>
+            <i x-show="darkMode" x-cloak data-lucide="sun" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Page Content -->
+    <main class="flex-1 p-4 sm:p-6 max-w-7xl w-full mx-auto">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+
+  <!-- Global Slide-Over Inspector Drawer -->
+  <div x-show="drawerOpen" x-cloak class="fixed inset-0 z-50 overflow-hidden">
+    <div @click="drawerOpen = false" class="absolute inset-0 bg-black/30 backdrop-blur-[1px] transition-opacity"></div>
+    <div class="fixed inset-y-0 right-0 max-w-full flex pl-10">
+      <div class="w-screen max-w-xl border-l nt-divider shadow-2xl flex flex-col" style="background-color: var(--nt-surface);">
+        <div id="global-drawer-content" class="flex-1 overflow-y-auto">
+          <div class="p-8 text-center text-xs nt-subtle-text">Loading inspector...</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Topbar Quick Add VLAN Modal -->
+  <div x-show="quickVlanModal" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div @click.away="quickVlanModal = false" class="nt-card shadow-xl max-w-md w-full p-5">
+      <h3 class="text-base font-semibold mb-4 flex items-center gap-2">
+        <i data-lucide="layers" class="w-4 h-4" style="color: var(--nt-accent);"></i> Add VLAN
+      </h3>
+      <form method="post" action="/vlans" class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">VLAN ID *</label>
+            <input type="number" name="vlan_id" required min="1" max="4094" placeholder="30" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Name *</label>
+            <input type="text" name="name" required placeholder="Servers-DMZ" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Subnet CIDR *</label>
+            <input type="text" name="subnet_cidr" required placeholder="192.168.30.0/24" class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Gateway IP</label>
+            <input type="text" name="gateway" placeholder="192.168.30.1" class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Default Admin User</label>
+            <input type="text" name="default_admin_user" placeholder="Administrator" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Default Password</label>
+            <input type="password" name="default_admin_password" placeholder="Encrypted at rest" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="quickVlanModal = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Cancel</button>
+          <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Save VLAN</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Topbar Quick Scan Network Modal -->
+  <div x-show="quickScanModal" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div @click.away="quickScanModal = false" class="nt-card shadow-xl max-w-md w-full p-5">
+      <h3 class="text-base font-semibold mb-1 flex items-center gap-2">
+        <i data-lucide="radar" class="w-4 h-4" style="color: var(--nt-accent);"></i> Scan Network &amp; VLANs
+      </h3>
+      <p class="text-xs nt-muted mb-3">Sweep every VLAN together with SMB/OS fingerprinting &amp; Vault credentials, or inspect an individual subnet.</p>
+      {% if nav_vlans is defined and nav_vlans %}
+        <a href="/dashboard"
+           class="mb-3 flex items-center justify-between px-3.5 py-2.5 rounded-lg nt-btn-primary text-xs">
+          <span class="flex items-center gap-2 font-semibold">
+            <i data-lucide="globe" class="w-4 h-4"></i>
+            Go to Dashboard &amp; Scan All {{ nav_vlans|length }} VLANs
+          </span>
+          <span>→</span>
+        </a>
+        <div class="space-y-1.5 mb-4 max-h-60 overflow-y-auto">
+          {% for v in nav_vlans %}
+            <a href="/vlans?vlan_id={{ v.id }}"
+               class="flex items-center justify-between px-3 py-2 rounded-md border nt-divider hover:opacity-90 transition" style="background-color: var(--nt-subtle);">
+              <div>
+                <div class="text-xs font-semibold">VLAN {{ v.vlan_id }} — {{ v.name }}</div>
+                <div class="text-[11px] font-mono nt-subtle-text">{{ v.subnet_cidr }}</div>
+              </div>
+              <span class="text-xs font-medium" style="color: var(--nt-accent-text);">Open →</span>
+            </a>
+          {% endfor %}
+        </div>
+      {% else %}
+        <p class="text-xs nt-muted mb-4">No VLANs configured yet.</p>
+      {% endif %}
+      <div class="flex justify-end">
+        <button type="button" @click="quickScanModal = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Self-Service Change My Password Modal -->
+  <div x-show="changeMyPassModal" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div @click.away="changeMyPassModal = false" class="nt-card shadow-xl max-w-sm w-full p-5">
+      <h3 class="text-base font-semibold mb-3">Change My Password</h3>
+      <form method="post" action="/users/me/password" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Current Password *</label>
+          <input type="password" name="current_password" required class="w-full px-3 py-1.5 text-sm nt-input" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">New Password *</label>
+          <input type="password" name="new_password" minlength="6" required placeholder="Min 6 chars" class="w-full px-3 py-1.5 text-sm nt-input" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Confirm New Password *</label>
+          <input type="password" name="confirm_password" minlength="6" required class="w-full px-3 py-1.5 text-sm nt-input" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="changeMyPassModal = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Cancel</button>
+          <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Update Password</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Clean Native Toast Stack -->
+  <div class="fixed bottom-4 right-4 z-[60] space-y-2 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+    <template x-for="t in toasts" :key="t.id">
+      <div x-transition
+           class="pointer-events-auto nt-card px-3.5 py-2.5 shadow-lg flex items-center justify-between gap-3 text-xs"
+           :style="t.type === 'error' ? 'border-left: 3px solid var(--nt-err);' : t.type === 'success' ? 'border-left: 3px solid var(--nt-ok);' : 'border-left: 3px solid var(--nt-accent);'">
+        <span x-text="t.message" class="font-medium leading-snug"></span>
+        <button @click="toasts = toasts.filter(x => x.id !== t.id)" class="nt-subtle-text hover:opacity-100">✕</button>
+      </div>
+    </template>
+  </div>
+
+  <script>
+    function updateLiveSlaBadges() {
+      const now = Date.now();
+      document.querySelectorAll('[data-sla-due]').forEach((el) => {
+        const iso = el.getAttribute('data-sla-due');
+        if (!iso) return;
+        const dueMs = Date.parse(iso);
+        if (Number.isNaN(dueMs)) return;
+        const totalMin = Math.max(1, parseFloat(el.getAttribute('data-sla-total') || '60'));
+        const remMin = (dueMs - now) / 60000;
+        let label = '';
+        if (remMin <= 0) {
+          const over = Math.max(1, Math.round(Math.abs(remMin)));
+          if (over < 60) label = `Overdue ${over}m`;
+          else if (over < 1440) {
+            const h = Math.floor(over / 60), m = over % 60;
+            label = m ? `Overdue ${h}h ${m}m` : `Overdue ${h}h`;
+          } else {
+            const d = Math.floor(over / 1440), h = Math.floor((over % 1440) / 60);
+            label = `Overdue ${d}d ${h}h`;
+          }
+          el.style.backgroundColor = 'var(--nt-err-bg)';
+          el.style.color = 'var(--nt-err)';
+        } else {
+          const r = Math.max(1, Math.round(remMin));
+          if (r < 60) label = `${r}m left`;
+          else if (r < 1440) {
+            const h = Math.floor(r / 60), m = r % 60;
+            label = m ? `${h}h ${m}m left` : `${h}h left`;
+          } else {
+            label = `${(r / 1440).toFixed(1)}d left`;
+          }
+          const elapsedRatio = 1 - (remMin / totalMin);
+          if (elapsedRatio >= 0.70) {
+            el.style.backgroundColor = 'var(--nt-warn-bg)';
+            el.style.color = 'var(--nt-warn)';
+          } else {
+            el.style.backgroundColor = 'var(--nt-ok-bg)';
+            el.style.color = 'var(--nt-ok)';
+          }
+        }
+        el.textContent = `SLA: ${label}`;
+      });
+    }
+    document.addEventListener('DOMContentLoaded', () => {
+      if (window.lucide) lucide.createIcons();
+      updateLiveSlaBadges();
+      setInterval(updateLiveSlaBadges, 15000);
+    });
+    document.body.addEventListener('htmx:afterSwap', () => {
+      if (window.lucide) lucide.createIcons();
+      updateLiveSlaBadges();
+    });
+  </script>
+</body>
+</html>

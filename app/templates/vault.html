@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block title %}Credentials Vault — NetTrack{% endblock %}
+
+{% block content %}
+<!-- Command Header -->
+<div class="pb-4 mb-5 border-b nt-divider">
+  <h1 class="text-xl font-semibold tracking-tight">Credentials Vault</h1>
+  <p class="text-xs nt-muted mt-0.5">
+    Encrypted local administrator &amp; SSH credentials used for WinRM/SSH spec extraction and 1-Click Windows RDP.
+  </p>
+</div>
+
+<!-- Fernet Encryption Status Bar -->
+<div class="mb-5 nt-card p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3" style="border-left: 3px solid var(--nt-ok);">
+  <div class="flex items-center gap-3">
+    <div class="w-9 h-9 rounded-md flex items-center justify-center flex-shrink-0" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
+      <i data-lucide="shield-check" class="w-4 h-4"></i>
+    </div>
+    <div>
+      <div class="text-xs font-semibold">Fernet Encryption Active (AES-128-CBC + HMAC-SHA256)</div>
+      <div class="text-xs nt-muted mt-0.5">Stored passwords are encrypted at rest before writing to the database and are never sent back in HTML responses.</div>
+    </div>
+  </div>
+  <span class="font-mono text-[11px] px-2.5 py-1 rounded border nt-divider nt-muted self-start sm:self-center" style="background-color: var(--nt-subtle);">
+    Key: {{ key_source }}
+  </span>
+</div>
+
+<!-- Global Network Credentials (All PCs, Switches & All VLANs) -->
+<div class="nt-card mb-5 overflow-hidden">
+  <div class="px-4 py-3 border-b nt-divider">
+    <h2 class="text-sm font-semibold">Global Network Credentials (All PCs, Switches &amp; All VLANs)</h2>
+    <p class="text-xs nt-muted mt-0.5">
+      Tried automatically in order across every VLAN and every device during scans. Add multiple local admin passwords for different departments plus your Switch/Linux SSH account.
+    </p>
+  </div>
+  <form method="post" action="/vault/global" class="divide-y nt-divider">
+    {% for slot in global_vault.slots %}
+    <div class="px-4 py-3 flex flex-col lg:flex-row lg:items-center gap-3 justify-between">
+      <div class="min-w-[260px]">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-xs">{{ slot.label }}</span>
+          {% if slot.has_password %}
+            <span class="px-1.5 py-0.5 text-[10px] rounded font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">Encrypted</span>
+          {% endif %}
+        </div>
+        <div class="font-mono text-[11px] nt-subtle-text mt-0.5">{{ slot.hint }}</div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 flex-1 justify-end">
+        <input type="text" name="{{ slot.user_field }}" value="{{ slot.username or '' }}" placeholder="Username"
+               class="px-2.5 py-1.5 text-xs nt-input w-48" />
+        <input type="password" name="{{ slot.pass_field }}"
+               placeholder="{{ '•••••••• (Encrypted)' if slot.has_password else 'Set password...' }}"
+               class="px-2.5 py-1.5 text-xs nt-input w-52" />
+        {% if slot.has_password %}
+          <label class="flex items-center gap-1.5 text-xs nt-muted px-1">
+            <input type="checkbox" name="{{ slot.clear_field }}" value="on" class="rounded" />
+            Clear
+          </label>
+        {% endif %}
+      </div>
+    </div>
+    {% endfor %}
+
+    <div class="px-4 py-2.5 flex justify-end" style="background-color: var(--nt-subtle);">
+      <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">
+        Save All Global Credentials
+      </button>
+    </div>
+  </form>
+</div>
+
+<!-- Per-VLAN Default Credentials -->
+<div class="nt-card mb-5 overflow-hidden">
+  <div class="px-4 py-3 border-b nt-divider">
+    <h2 class="text-sm font-semibold">Per-VLAN Default Credentials</h2>
+    <p class="text-xs nt-muted mt-0.5">Fallback local admin account used automatically when a device has no device-specific password.</p>
+  </div>
+  <div class="divide-y nt-divider">
+    {% for v in vlans %}
+    <form method="post" action="/vault/vlan/{{ v.id }}" class="px-4 py-3 flex flex-col lg:flex-row lg:items-center gap-3 justify-between">
+      <div class="min-w-[220px]">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-xs">VLAN {{ v.vlan_id }} — {{ v.name }}</span>
+          {% if v.has_default_password %}
+            <span class="px-1.5 py-0.5 text-[10px] rounded font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">Encrypted</span>
+          {% endif %}
+        </div>
+        <div class="font-mono text-[11px] nt-subtle-text mt-0.5">{{ v.subnet_cidr }}</div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 flex-1 justify-end">
+        <input type="text" name="default_admin_user" value="{{ v.default_admin_user or '' }}" placeholder="Default Username"
+               class="px-2.5 py-1.5 text-xs nt-input w-44" />
+        <input type="password" name="default_admin_password"
+               placeholder="{{ '•••••••• (Encrypted)' if v.has_default_password else 'Set password...' }}"
+               class="px-2.5 py-1.5 text-xs nt-input w-52" />
+        {% if v.has_default_password %}
+          <label class="flex items-center gap-1.5 text-xs nt-muted px-1">
+            <input type="checkbox" name="clear_password" value="on" class="rounded" />
+            Clear
+          </label>
+        {% endif %}
+        <button type="submit" class="px-3 py-1.5 text-xs nt-btn-primary">
+          Save VLAN Creds
+        </button>
+      </div>
+    </form>
+    {% else %}
+      <div class="p-6 text-xs nt-muted">No VLANs configured yet.</div>
+    {% endfor %}
+  </div>
+</div>
+
+<!-- Per-Device Stored Credentials -->
+<div class="nt-card overflow-hidden">
+  <div class="px-4 py-3 border-b nt-divider">
+    <h2 class="text-sm font-semibold">Per-Device Stored Credentials</h2>
+    <p class="text-xs nt-muted mt-0.5">Override credentials for individual Windows workstations, Linux servers, or network switches.</p>
+  </div>
+  <div class="divide-y nt-divider">
+    {% for d in devices %}
+    <form method="post" action="/vault/device/{{ d.id }}" class="px-4 py-3 flex flex-col lg:flex-row lg:items-center gap-3 justify-between">
+      <div class="min-w-[240px]">
+        <div class="flex items-center gap-2">
+          <span class="font-semibold text-xs">{{ d.hostname }}</span>
+          <span class="px-1.5 py-0.5 text-[10px] rounded font-medium nt-muted" style="background-color: var(--nt-hover);">{{ d.device_type }}</span>
+          {% if d.has_saved_password %}
+            <span class="px-1.5 py-0.5 text-[10px] rounded font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">Encrypted</span>
+          {% endif %}
+        </div>
+        <div class="font-mono text-[11px] nt-subtle-text mt-0.5">{{ d.ip_address }}{% if d.vlan %} • VLAN {{ d.vlan.vlan_id }}{% endif %}</div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 flex-1 justify-end">
+        <input type="text" name="admin_username" value="{{ d.admin_username or d.rdp_username or '' }}" placeholder="Admin / SSH User"
+               class="px-2.5 py-1.5 text-xs nt-input w-44" />
+        <input type="password" name="admin_password"
+               placeholder="{{ '•••••••• (Encrypted)' if d.has_saved_password else 'Set password...' }}"
+               class="px-2.5 py-1.5 text-xs nt-input w-52" />
+        {% if d.has_saved_password %}
+          <label class="flex items-center gap-1.5 text-xs nt-muted px-1">
+            <input type="checkbox" name="clear_password" value="on" class="rounded" />
+            Clear
+          </label>
+        {% endif %}
+        <button type="submit" class="px-3 py-1.5 text-xs nt-btn-secondary">
+          Save Device Creds
+        </button>
+      </div>
+    </form>
+    {% else %}
+      <div class="p-6 text-xs nt-muted">No devices configured yet.</div>
+    {% endfor %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,585 @@
+<div class="p-5 space-y-5"
+     data-default-cmd="{{ 'hostname; ipconfig /all' if device.device_type in ['PC', 'Server'] else 'uname -a; uptime' }}"
+     x-data="{ showCmd: false, showCredOverride: false, showSoftware: false, swFilter: '', cmd: '' }"
+     x-init="cmd = $el.dataset.defaultCmd || 'hostname'">
+  <!-- Drawer Header -->
+  <div class="flex items-start justify-between gap-4 pb-4 border-b nt-divider">
+    <div>
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="text-lg font-semibold tracking-tight">{{ device.hostname }}</h2>
+        <span class="px-2 py-0.5 text-[11px] font-medium rounded nt-muted" style="background-color: var(--nt-hover);">{{ device.device_type }}</span>
+        <span class="px-2 py-0.5 text-[11px] font-mono font-medium rounded"
+              style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if device.completeness_tier == 'full' else 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);' if device.completeness_tier == 'partial' else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+          {{ device.completeness_score }}/14 • {{ device.completeness_label }}
+        </span>
+        <span id="drawer-ping-status">
+          {% if device.status == 'Online' %}
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
+              <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-ok-dot);"></span> Online
+            </span>
+          {% elif device.status == 'Offline' %}
+            <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-err-bg); color: var(--nt-err);">
+              <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-err-dot);"></span> Offline
+            </span>
+          {% else %}
+            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium nt-muted" style="background-color: var(--nt-hover);">Unknown</span>
+          {% endif %}
+        </span>
+        {% if repeat_issue_warning is defined and repeat_issue_warning %}
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold"
+                style="background-color: var(--nt-err-bg); color: var(--nt-err);"
+                title="GLPI Repeat-Issue Alert: {{ tickets_30d_count }} tickets logged in the last 30 days">
+            <i data-lucide="alert-triangle" class="w-3 h-3"></i> Repeat Issue ({{ tickets_30d_count }}/30d)
+          </span>
+        {% endif %}
+        {% if drift_alerts is defined and drift_alerts %}
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold"
+                style="background-color: var(--nt-warn-bg); color: var(--nt-warn);"
+                title="Spec-Drift / Hardware Health alert detected during scans">
+            <i data-lucide="activity" class="w-3 h-3"></i> {{ drift_alerts[0].label }}
+          </span>
+        {% endif %}
+      </div>
+      <div class="mt-1 flex flex-wrap items-center gap-2 text-xs nt-muted">
+        <span class="font-mono font-semibold" style="color: var(--nt-accent-text);">{{ device.ip_address }}</span>
+        <span>•</span>
+        <span>{{ ('VLAN ' ~ device.vlan.vlan_id ~ ' (' ~ device.vlan.name ~ ')') if device.vlan else 'No VLAN' }}</span>
+        {% if device.department_location %}<span>•</span><span>{{ device.department_location }}</span>{% endif %}
+      </div>
+    </div>
+    <button type="button" @click="$dispatch('close-drawer')" class="p-1.5 nt-btn-secondary">
+      <i data-lucide="x" class="w-4 h-4"></i>
+    </button>
+  </div>
+
+  <!-- Prominent Action Bar -->
+  <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+    {% if device.device_type in ['PC', 'Server'] %}
+      {% set is_relay_live = (relay_online_ips is defined) and (device.ip_address in relay_online_ips) %}
+      {% set is_remote_live = (remote_online_ids is defined) and (device.id in remote_online_ids) %}
+      <a href="/remote/{{ device.ip_address }}" target="_blank" rel="noopener"
+         class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-primary">
+        {% if is_relay_live %}
+          <span class="w-2 h-2 rounded-full bg-emerald-300 animate-pulse"></span>
+        {% else %}
+          <i data-lucide="monitor-play" class="w-3.5 h-3.5"></i>
+        {% endif %}
+        <span>Live Control</span>
+      </a>
+      <a href="/devices/{{ device.id }}/remote" target="_blank" rel="noopener"
+         class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+        {% if is_remote_live %}
+          <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+        {% else %}
+          <i data-lucide="screen-share" class="w-3.5 h-3.5"></i>
+        {% endif %}
+        <span>Live Screen</span>
+      </a>
+      {% if is_windows_host and (device.has_saved_password or (device.vlan and device.vlan.has_default_password)) %}
+        <button type="button"
+                hx-post="/devices/{{ device.id }}/push-remote-agent"
+                hx-swap="none"
+                hx-indicator="#drawer-push-spin"
+                title="Remotely deploy & start Live Screen agent in the active user session via Vault credentials"
+                class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+          <i data-lucide="send" class="w-3.5 h-3.5"></i>
+          <span>Push Live Agent</span>
+          <span id="drawer-push-spin" class="htmx-indicator animate-spin text-[10px]">⟳</span>
+        </button>
+      {% endif %}
+      {% if is_windows_host and (device.has_saved_password or (device.vlan and device.vlan.has_default_password)) %}
+        <button type="button"
+                hx-post="/devices/{{ device.id }}/rdp-launch"
+                hx-swap="none"
+                class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+          <i data-lucide="monitor" class="w-3.5 h-3.5"></i> Quick Connect RDP
+        </button>
+      {% else %}
+        <a href="/devices/{{ device.id }}/rdp"
+           @click="$dispatch('toast', { message: 'Downloaded {{ device.hostname }}.rdp', type: 'success' })"
+           class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+          <i data-lucide="monitor" class="w-3.5 h-3.5"></i> Quick Connect RDP
+        </a>
+      {% endif %}
+    {% endif %}
+
+    <a href="/tickets?raise_for_device={{ device.id }}"
+       class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+      <i data-lucide="ticket-plus" class="w-3.5 h-3.5"></i> Raise Ticket
+    </a>
+
+    <button type="button"
+            hx-post="/devices/{{ device.id }}/refresh-specs"
+            hx-target="#global-drawer-content"
+            hx-swap="innerHTML"
+            hx-indicator="#drawer-refresh-spin"
+            class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+      <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+      <span>Re-Scan Specs</span>
+      <span id="drawer-refresh-spin" class="htmx-indicator animate-spin text-[10px]">⟳</span>
+    </button>
+
+    {% if device.device_type in ['Switch', 'Router', 'Server', 'Access Point', 'PC'] %}
+      {% set ssh_user = device.admin_username or (device.vlan.default_admin_user if device.vlan else '') or 'root' %}
+      <div class="flex rounded-md overflow-hidden border" style="border-color: var(--nt-border-strong); background-color: var(--nt-surface);">
+        <a href="ssh://{{ ssh_user }}@{{ device.ip_address }}:{{ device.ssh_port or 22 }}"
+           class="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 text-xs font-medium nt-row-hover transition">
+          <i data-lucide="terminal" class="w-3.5 h-3.5"></i> SSH
+        </a>
+        <button type="button"
+                @click="copyText('ssh {{ ssh_user }}@{{ device.ip_address }} -p {{ device.ssh_port or 22 }}', 'Copied SSH command')"
+                title="Copy SSH command"
+                class="px-2.5 border-l nt-divider nt-muted nt-row-hover transition text-xs">
+          <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    {% endif %}
+
+    {% set web_url = device.web_admin_url or ('http://' ~ device.ip_address if device.device_type in ['Printer', 'Access Point', 'Switch', 'Router'] else '') %}
+    {% if web_url %}
+      <a href="{{ web_url }}" target="_blank" rel="noopener"
+         class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+        <i data-lucide="globe" class="w-3.5 h-3.5"></i> Web UI
+      </a>
+    {% endif %}
+
+    <button type="button"
+            hx-post="/devices/{{ device.id }}/ping"
+            hx-target="#drawer-ping-status"
+            hx-swap="innerHTML"
+            class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+      <i data-lucide="activity" class="w-3.5 h-3.5"></i> Ping
+    </button>
+
+    <a href="/devices/{{ device.id }}/label" target="_blank" rel="noopener"
+       class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+      <i data-lucide="qr-code" class="w-3.5 h-3.5"></i> QR Label
+    </a>
+  </div>
+
+  <!-- Spec-Drift & Hardware Health Alerts Banner (GLPI-style) -->
+  {% if drift_alerts is defined and drift_alerts %}
+  <div class="rounded-md border p-3.5 space-y-2"
+       style="background-color: var(--nt-err-bg); border-color: var(--nt-err-dot);">
+    <div class="flex items-center justify-between gap-2">
+      <span class="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5" style="color: var(--nt-err);">
+        <i data-lucide="alert-octagon" class="w-3.5 h-3.5"></i> Spec-Drift &amp; Health Alerts ({{ drift_alerts|length }})
+      </span>
+    </div>
+    <ul class="space-y-1.5 text-xs">
+      {% for da in drift_alerts %}
+      <li class="flex items-start justify-between gap-2">
+        <span class="font-medium" style="color: {{ 'var(--nt-err)' if da.severity == 'critical' else 'var(--nt-warn)' }};">
+          • {{ da.summary }}
+        </span>
+        {% if da.ts %}
+          <span class="font-mono text-[10px] nt-subtle-text flex-shrink-0">{{ da.ts }}</span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <!-- Credential Status / Override -->
+  <div class="rounded-md border nt-divider p-3" style="background-color: var(--nt-subtle);">
+    <button type="button" @click="showCredOverride = !showCredOverride"
+            class="w-full flex items-center justify-between text-xs font-medium">
+      <span class="flex items-center gap-1.5 nt-muted">
+        <i data-lucide="shield-check" class="w-3.5 h-3.5" style="color: var(--nt-ok);"></i>
+        {% if device.has_saved_password %}
+          Vault encrypted credentials ({{ device.admin_username }})
+        {% elif device.vlan and device.vlan.has_default_password %}
+          VLAN {{ device.vlan.vlan_id }} encrypted default ({{ device.vlan.default_admin_user }})
+        {% else %}
+          No stored password — enter admin credentials to extract specs
+        {% endif %}
+      </span>
+      <span x-text="showCredOverride ? 'Hide' : 'Override'" style="color: var(--nt-accent-text);"></span>
+    </button>
+
+    <form x-show="showCredOverride" x-cloak
+          hx-post="/devices/{{ device.id }}/refresh-specs"
+          hx-target="#global-drawer-content"
+          hx-swap="innerHTML"
+          class="mt-3 pt-3 border-t nt-divider space-y-2.5">
+      <div class="grid grid-cols-2 gap-2">
+        <input type="text" name="override_username" placeholder="Username ({{ device.admin_username or 'Administrator' }})"
+               class="px-2.5 py-1.5 text-xs nt-input" />
+        <input type="password" name="override_password" placeholder="Password"
+               class="px-2.5 py-1.5 text-xs nt-input" />
+      </div>
+      <div class="flex items-center justify-between">
+        <label class="flex items-center gap-1.5 text-xs nt-muted">
+          <input type="checkbox" name="save_credentials" value="on" class="rounded" />
+          Save encrypted to Vault
+        </label>
+        <button type="submit" class="px-3 py-1.5 text-xs nt-btn-primary">
+          Authenticate &amp; Re-Scan
+        </button>
+      </div>
+    </form>
+  </div>
+
+  <!-- Hardware & Storage Usage Bars -->
+  <div class="space-y-3.5">
+    <div class="flex items-center justify-between">
+      <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Hardware &amp; OS Specifications</h3>
+      {% if device.last_scanned %}
+        <span class="text-[11px] font-mono nt-subtle-text tabular-nums">Last Scanned: {{ device.last_scanned.strftime('%Y-%m-%d %H:%M UTC') }}</span>
+      {% endif %}
+    </div>
+
+    {% if device.ram_gb is not none or device.storage_total_gb is not none %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      {% if device.ram_gb is not none %}
+      <div class="nt-card p-3.5">
+        <div class="flex items-center justify-between text-xs mb-1.5">
+          <span class="nt-muted font-medium">Total Memory (RAM)</span>
+          <span class="font-semibold font-mono tabular-nums">{{ device.ram_gb | round(1) }} GB</span>
+        </div>
+        {% set ram_pct = [((device.ram_gb / 64.0) * 100) | round(0), 100] | min %}
+        <div class="w-full h-1.5 rounded-full overflow-hidden" style="background-color: var(--nt-hover);">
+          <div class="h-1.5 rounded-full" style="width: {{ ram_pct }}%; background-color: var(--nt-accent);"></div>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if device.storage_total_gb is not none %}
+      {% set used_gb = (device.storage_total_gb - device.storage_free_gb) if device.storage_free_gb is not none else 0 %}
+      {% set disk_pct = ((used_gb / device.storage_total_gb) * 100) | round(0) if device.storage_total_gb > 0 and device.storage_free_gb is not none else 0 %}
+      <div class="nt-card p-3.5">
+        <div class="flex items-center justify-between text-xs mb-1.5">
+          <span class="nt-muted font-medium">Storage Used ({{ disk_pct }}%)</span>
+          <span class="font-semibold font-mono tabular-nums">
+            {% if device.storage_free_gb is not none %}
+              {{ device.storage_free_gb | round(1) }} free / {{ device.storage_total_gb | round(1) }} GB
+            {% else %}
+              {{ device.storage_total_gb | round(1) }} GB
+            {% endif %}
+          </span>
+        </div>
+        <div class="w-full h-1.5 rounded-full overflow-hidden" style="background-color: var(--nt-hover);">
+          <div class="h-1.5 rounded-full"
+               style="width: {{ disk_pct }}%; background-color: {{ 'var(--nt-err)' if disk_pct > 85 else 'var(--nt-warn-dot)' if disk_pct > 70 else 'var(--nt-ok-dot)' }};"></div>
+        </div>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if device.printer_toner_pct is not none or device.printer_page_count is not none %}
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+      {% if device.printer_toner_pct is not none %}
+      <div class="nt-card p-3.5">
+        <div class="flex items-center justify-between text-xs mb-1.5">
+          <span class="nt-muted font-medium">Printer Toner / Ink Level</span>
+          <span class="font-semibold font-mono tabular-nums"
+                style="color: {{ 'var(--nt-err)' if device.printer_toner_pct <= 20 else 'var(--nt-warn)' if device.printer_toner_pct <= 40 else 'var(--nt-ok)' }};">
+            {{ device.printer_toner_pct }}%
+          </span>
+        </div>
+        <div class="w-full h-1.5 rounded-full overflow-hidden" style="background-color: var(--nt-hover);">
+          <div class="h-1.5 rounded-full"
+               style="width: {{ device.printer_toner_pct }}%; background-color: {{ 'var(--nt-err)' if device.printer_toner_pct <= 20 else 'var(--nt-warn-dot)' if device.printer_toner_pct <= 40 else 'var(--nt-ok-dot)' }};"></div>
+        </div>
+      </div>
+      {% endif %}
+      {% if device.printer_page_count is not none %}
+      <div class="nt-card p-3.5 flex items-center justify-between">
+        <div>
+          <div class="text-[11px] nt-subtle-text">Lifetime Page Counter</div>
+          <div class="text-base font-bold font-mono tabular-nums mt-0.5">{{ "{:,}".format(device.printer_page_count) }}</div>
+        </div>
+        <i data-lucide="printer" class="w-5 h-5 nt-subtle-text"></i>
+      </div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <dl class="grid grid-cols-2 gap-x-4 gap-y-3 text-xs nt-card p-4">
+      <div>
+        <dt class="text-[11px] nt-subtle-text">OS / Firmware</dt>
+        <dd class="font-medium mt-0.5">
+          {{ device.os_firmware or '—' }}{% if device.os_build %} <span class="nt-subtle-text">(Build {{ device.os_build }})</span>{% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-[11px] nt-subtle-text">Manufacturer / Model</dt>
+        <dd class="font-medium mt-0.5">{{ device.manufacturer_model or device.vendor or '—' }}</dd>
+      </div>
+      <div>
+        <dt class="text-[11px] nt-subtle-text">Processor (CPU)</dt>
+        <dd class="font-medium mt-0.5">
+          {{ device.cpu_model or '—' }}{% if device.cpu_cores %} ({{ device.cpu_cores }} cores){% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-[11px] nt-subtle-text">Serial Number</dt>
+        <dd class="font-mono font-medium mt-0.5">{{ device.serial_number or '—' }}</dd>
+      </div>
+      <div>
+        <dt class="text-[11px] nt-subtle-text">Logged-in User</dt>
+        <dd class="font-mono font-medium mt-0.5">{{ device.logged_in_user or '—' }}</dd>
+      </div>
+      <div>
+        <dt class="text-[11px] nt-subtle-text">Uptime / Domain</dt>
+        <dd class="font-medium mt-0.5">
+          {{ device.uptime or '—' }}{% if device.domain_workgroup %} • {{ device.domain_workgroup }}{% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-[11px] nt-subtle-text">MAC &amp; OUI Vendor</dt>
+        <dd class="font-mono font-medium mt-0.5">
+          {{ device.mac_address or '—' }}{% if device.vendor %} ({{ device.vendor }}){% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-[11px] nt-subtle-text">Open Ports &amp; Method</dt>
+        <dd class="font-mono font-medium mt-0.5">
+          {{ device.open_ports or 'None' }}{% if device.last_scan_method %} • {{ device.last_scan_method }}{% endif %}
+        </dd>
+      </div>
+      <div>
+        <dt class="text-[11px] nt-subtle-text">Asset Tag</dt>
+        <dd class="font-mono font-medium mt-0.5">{{ device.asset_tag or ('AST-' ~ ('%04d' % device.id)) }}</dd>
+      </div>
+      <div>
+        <dt class="text-[11px] nt-subtle-text">Purchase / Warranty</dt>
+        <dd class="font-mono font-medium mt-0.5">
+          {% if device.purchase_date or device.warranty_expiry %}
+            {{ device.purchase_date or '—' }} → {{ device.warranty_expiry or '—' }}
+          {% else %}
+            —
+          {% endif %}
+        </dd>
+      </div>
+      <div class="col-span-2">
+        <dt class="text-[11px] nt-subtle-text">Physical Switch &amp; Port</dt>
+        <dd class="font-mono font-medium mt-0.5">
+          {% if device.switch_name or device.switch_port %}
+            {{ device.switch_name or 'Switch' }}{% if device.switch_port %} • <span style="color: var(--nt-accent-text);">{{ device.switch_port }}</span>{% endif %}
+          {% else %}
+            — <span class="font-sans text-[11px] nt-subtle-text">(run "Sync SNMP MACs &amp; Switch Ports" on VLANs page)</span>
+          {% endif %}
+        </dd>
+      </div>
+      {% if device.disk_details %}
+      <div class="col-span-2 pt-2 border-t nt-divider">
+        <dt class="text-[11px] nt-subtle-text">Disk Volumes</dt>
+        <dd class="font-mono text-[11px] nt-muted mt-0.5">{{ device.disk_details }}</dd>
+      </div>
+      {% endif %}
+    </dl>
+
+    <!-- Passive Security Posture & SSL/TLS Certificate Card -->
+    {% if device.security_risk or device.ssl_cert_expiry or device.tls_version %}
+    <div class="nt-card p-3.5 space-y-2"
+         style="border-left: 3px solid {{ 'var(--nt-err)' if device.security_risk == 'High' else 'var(--nt-warn-dot)' if device.security_risk == 'Medium' else 'var(--nt-ok-dot)' }};">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold flex items-center gap-1.5">
+          <i data-lucide="shield-check" class="w-3.5 h-3.5 nt-subtle-text"></i>
+          Security Posture &amp; SSL/TLS
+        </span>
+        <span class="px-2 py-0.5 rounded text-[10px] font-semibold uppercase"
+              style="{{ 'background-color: var(--nt-err-bg); color: var(--nt-err);' if device.security_risk == 'High' else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' if device.security_risk == 'Medium' else 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' }}">
+          {{ device.security_risk or 'Low' }} Risk
+        </span>
+      </div>
+      {% if device.ssl_cert_expiry or device.tls_version %}
+      <div class="grid grid-cols-2 gap-2 text-[11px]">
+        <div>
+          <span class="nt-subtle-text">HTTPS / TLS:</span>
+          <span class="font-mono font-medium">{{ device.tls_version or 'HTTPS' }}</span>
+        </div>
+        <div>
+          <span class="nt-subtle-text">SSL Expires:</span>
+          <span class="font-mono font-semibold"
+                style="color: {{ 'var(--nt-err)' if (device.ssl_days_left is not none and device.ssl_days_left < 0) else 'var(--nt-warn)' if device.ssl_expiring_alert else 'var(--nt-ok)' }};">
+            {{ device.ssl_cert_expiry or '—' }}{% if device.ssl_days_left is not none %} ({{ device.ssl_days_left }}d){% endif %}
+          </span>
+        </div>
+        {% if device.ssl_cert_issuer %}
+        <div class="col-span-2 truncate nt-muted">
+          <span class="nt-subtle-text">Issuer:</span> {{ device.ssl_cert_issuer }}
+        </div>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% if device.security_finding_list %}
+      <ul class="space-y-1 pt-1 border-t nt-divider text-[11px]">
+        {% for f in device.security_finding_list %}
+          <li style="color: {{ 'var(--nt-err)' if device.security_risk == 'High' else 'var(--nt-warn)' }};">• {{ f }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="text-[11px]" style="color: var(--nt-ok);">No risky legacy ports (Telnet/FTP) or expired SSL certificates detected.</div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    {% if device.last_scan_error %}
+      <div class="rounded-md px-3 py-2 text-xs border" style="background-color: var(--nt-warn-bg); color: var(--nt-warn); border-color: var(--nt-border);">
+        Last scan note: {{ device.last_scan_error }}
+      </div>
+    {% endif %}
+
+    {% if device.completeness_tier != 'full' and device.device_type in ['PC', 'Server', 'Other'] and agent_oneliner is defined %}
+      <div class="rounded-lg p-3 border nt-divider space-y-2" style="background-color: var(--nt-subtle); border-left: 3px solid var(--nt-accent);">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold">Populate Missing CPU, RAM, Serial &amp; User (No Password Needed)</span>
+        </div>
+        <p class="text-[11px] nt-muted">Run this 1-line command as any user on <strong>{{ device.hostname }}</strong> (or deploy once via AD GPO in Settings):</p>
+        <div class="flex flex-wrap gap-2">
+          <button type="button"
+                  @click='copyText({{ agent_oneliner | tojson }}, "Copied zero-password Agent command!")'
+                  class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] nt-btn-primary">
+            <i data-lucide="copy" class="w-3 h-3"></i> Copy Agent Command
+          </button>
+          <a href="/settings/agent-installer"
+             class="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] nt-btn-secondary">
+            <i data-lucide="download" class="w-3 h-3"></i> Download 1-Click .bat
+          </a>
+        </div>
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Installed Software Inventory -->
+  {% set sw_items = device.software_list %}
+  {% if sw_items %}
+  <div class="pt-3 border-t nt-divider space-y-2.5">
+    <button type="button" @click="showSoftware = !showSoftware"
+            class="w-full flex items-center justify-between text-xs font-semibold">
+      <span class="flex items-center gap-1.5">
+        <i data-lucide="package" class="w-3.5 h-3.5 nt-subtle-text"></i>
+        Installed Applications ({{ sw_items|length }})
+      </span>
+      <span class="text-[11px]" style="color: var(--nt-accent-text);" x-text="showSoftware ? 'Hide' : 'Show List'"></span>
+    </button>
+    <div x-show="showSoftware" x-cloak class="space-y-2">
+      <input type="text" x-model="swFilter" placeholder="Filter installed apps..."
+             class="w-full px-2.5 py-1.5 text-xs nt-input" />
+      <div class="nt-card divide-y nt-divider max-h-56 overflow-y-auto">
+        {% for sw in sw_items %}
+        <div class="px-3 py-2 flex items-center justify-between gap-2 text-xs"
+             x-show="!swFilter || {{ (sw.name ~ ' ' ~ (sw.publisher or '') ~ ' ' ~ (sw.version or '')) | lower | tojson }}.includes(swFilter.toLowerCase())">
+          <div class="min-w-0">
+            <div class="font-medium truncate">{{ sw.name }}</div>
+            {% if sw.publisher %}<div class="text-[10px] nt-subtle-text truncate">{{ sw.publisher }}</div>{% endif %}
+          </div>
+          {% if sw.version %}
+            <span class="font-mono text-[10px] nt-muted flex-shrink-0">{{ sw.version }}</span>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Device Ticket History (GLPI-style) -->
+  <div class="pt-3 border-t nt-divider space-y-2.5">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text flex items-center gap-1.5">
+        <i data-lucide="life-buoy" class="w-3.5 h-3.5"></i>
+        Ticket History ({{ device_tickets|length if device_tickets is defined else 0 }})
+      </h3>
+      {% if repeat_issue_warning is defined and repeat_issue_warning %}
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold"
+              style="background-color: var(--nt-err-bg); color: var(--nt-err);">
+          <i data-lucide="alert-triangle" class="w-3 h-3"></i> {{ tickets_30d_count }} tickets in 30 days
+        </span>
+      {% elif tickets_30d_count is defined and tickets_30d_count > 0 %}
+        <span class="text-[10px] font-mono nt-subtle-text">{{ tickets_30d_count }} in last 30d</span>
+      {% endif %}
+    </div>
+
+    {% if repeat_issue_warning is defined and repeat_issue_warning %}
+    <div class="rounded-md px-3 py-2 text-[11px] border flex items-center gap-2"
+         style="background-color: var(--nt-warn-bg); color: var(--nt-warn); border-color: var(--nt-warn-dot);">
+      <i data-lucide="flame" class="w-3.5 h-3.5 flex-shrink-0"></i>
+      <span><strong>Recurring Fault Warning:</strong> This asset logged <strong>{{ tickets_30d_count }}</strong> support tickets in the past 30 days — consider hardware inspection or replacement.</span>
+    </div>
+    {% endif %}
+
+    {% if device_tickets is defined and device_tickets %}
+      <div class="nt-card divide-y nt-divider max-h-52 overflow-y-auto">
+        {% for t in device_tickets %}
+        <button type="button"
+                hx-get="/tickets/{{ t.id }}/drawer"
+                hx-target="#global-drawer-content"
+                hx-swap="innerHTML"
+                class="w-full text-left px-3 py-2.5 nt-row-hover transition flex items-start justify-between gap-2 text-xs">
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-mono font-semibold text-[11px]" style="color: var(--nt-accent-text);">{{ t.ticket_code }}</span>
+              <span class="px-1.5 py-0.2 rounded text-[10px] font-medium"
+                    style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if t.status == 'Resolved' else 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);' if t.status in ['Assigned', 'In Progress'] else 'background-color: var(--nt-err-bg); color: var(--nt-err);' }}">
+                {{ t.status }}
+              </span>
+              <span class="px-1.5 py-0.2 rounded text-[10px] font-medium"
+                    style="{{ 'background-color: var(--nt-err-bg); color: var(--nt-err);' if t.priority in ['Critical', 'Urgent'] else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' if t.priority == 'High' else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+                {{ t.priority }}
+              </span>
+            </div>
+            <div class="font-medium truncate mt-0.5">{{ t.title }}</div>
+            <div class="text-[10px] nt-subtle-text mt-0.5">
+              {{ t.category }}{% if t.assigned_member %} • Assigned: {{ t.assigned_member.full_name }}{% endif %}
+            </div>
+          </div>
+          <span class="font-mono text-[10px] nt-subtle-text flex-shrink-0 tabular-nums">
+            {{ t.created_at.strftime('%m-%d') if t.created_at else '' }}
+          </span>
+        </button>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="text-xs nt-subtle-text">No support tickets recorded for this device yet.</p>
+    {% endif %}
+  </div>
+
+  <!-- Asset Change History Timeline -->
+  {% if device.events %}
+  <div class="pt-3 border-t nt-divider space-y-2.5">
+    <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Change History Timeline</h3>
+    <ol class="relative border-l nt-divider ml-2 space-y-2.5 pl-4">
+      {% for ev in device.events[:8] %}
+      <li class="text-xs">
+        <span class="absolute -left-[5px] mt-1 w-2 h-2 rounded-full"
+              style="background-color: {{ 'var(--nt-err-dot)' if ev.severity == 'critical' else 'var(--nt-warn-dot)' if ev.severity == 'warning' else 'var(--nt-accent)' }};"></span>
+        <div class="flex items-center gap-2 text-[10px] nt-subtle-text">
+          <span class="uppercase font-semibold">{{ ev.event_type | replace('_', ' ') }}</span>
+          <span>•</span>
+          <span class="font-mono tabular-nums">{{ ev.created_at.strftime('%Y-%m-%d %H:%M') if ev.created_at else '' }}</span>
+        </div>
+        <p class="nt-muted mt-0.5">{{ ev.summary }}</p>
+      </li>
+      {% endfor %}
+    </ol>
+  </div>
+  {% endif %}
+
+  <!-- Lightweight Remote Diagnostic Shell -->
+  <div class="pt-3 border-t nt-divider">
+    <button type="button" @click="showCmd = !showCmd"
+            class="text-xs font-medium flex items-center gap-1.5" style="color: var(--nt-accent-text);">
+      <i data-lucide="terminal" class="w-3.5 h-3.5"></i>
+      <span x-text="showCmd ? 'Hide Remote Diagnostic Shell' : 'Run Remote PowerShell / SSH Command'"></span>
+    </button>
+
+    <div x-show="showCmd" x-cloak class="mt-3 space-y-2">
+      <form hx-post="/devices/{{ device.id }}/run-command"
+            hx-target="#drawer-cmd-output"
+            hx-swap="innerHTML"
+            class="flex gap-2">
+        <input type="text" name="command" x-model="cmd" required
+               class="flex-1 px-3 py-1.5 text-xs font-mono nt-input" />
+        <button type="submit" class="px-3 py-1.5 text-xs nt-btn-primary">
+          Run
+        </button>
+      </form>
+      <div id="drawer-cmd-output"></div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,63 @@
+{% if devices or vlans or tickets %}
+  <div class="p-1.5 divide-y nt-divider text-xs">
+    {% if devices %}
+      <div class="pb-1.5">
+        <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Devices ({{ devices|length }})</div>
+        {% for d in devices %}
+          <button type="button"
+                  hx-get="/devices/{{ d.id }}/drawer"
+                  hx-target="#global-drawer-content"
+                  hx-swap="innerHTML"
+                  @click="$dispatch('open-drawer'); searchFocused = false;"
+                  class="w-full text-left px-2.5 py-2 rounded nt-row-hover flex items-center justify-between gap-2 transition">
+            <div>
+              <div class="font-medium">{{ d.hostname }} <span class="nt-subtle-text font-normal">({{ d.device_type }})</span></div>
+              <div class="font-mono text-[11px] nt-subtle-text">{{ d.ip_address }}{% if d.serial_number %} • S/N: {{ d.serial_number }}{% endif %}</div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[11px] font-medium"
+                  style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if d.status == 'Online' else 'background-color: var(--nt-err-bg); color: var(--nt-err);' }}">
+              {{ d.status }}
+            </span>
+          </button>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if vlans %}
+      <div class="py-1.5">
+        <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">VLANs ({{ vlans|length }})</div>
+        {% for v in vlans %}
+          <a href="/vlans?vlan_id={{ v.id }}"
+             class="block px-2.5 py-2 rounded nt-row-hover transition">
+            <div class="font-medium">VLAN {{ v.vlan_id }} — {{ v.name }}</div>
+            <div class="font-mono text-[11px] nt-subtle-text">{{ v.subnet_cidr }}{% if v.gateway %} • GW: {{ v.gateway }}{% endif %}</div>
+          </a>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% if tickets %}
+      <div class="pt-1.5">
+        <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Support Tickets ({{ tickets|length }})</div>
+        {% for t in tickets %}
+          <button type="button"
+                  hx-get="/tickets/{{ t.id }}/drawer"
+                  hx-target="#global-drawer-content"
+                  hx-swap="innerHTML"
+                  @click="$dispatch('open-drawer'); searchFocused = false;"
+                  class="w-full text-left px-2.5 py-2 rounded nt-row-hover transition">
+            <div class="flex items-center justify-between">
+              <span class="font-mono text-xs font-semibold" style="color: var(--nt-accent-text);">{{ t.ticket_code }}</span>
+              <span class="text-[11px] nt-subtle-text">{{ t.status }} • {{ t.priority }}</span>
+            </div>
+            <div class="text-xs nt-muted truncate mt-0.5">{{ t.title }}</div>
+          </button>
+        {% endfor %}
+      </div>
+    {% endif %}
+  </div>
+{% else %}
+  <div class="p-4 text-center text-xs nt-subtle-text">
+    No matches found for "<span class="font-medium" style="color: var(--nt-text);">{{ q }}</span>".
+  </div>
+{% endif %}

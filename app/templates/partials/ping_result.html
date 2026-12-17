@@ -1,0 +1,21 @@
+<div class="inline-flex flex-col items-start gap-0.5">
+  <div class="inline-flex items-center gap-1.5">
+    {% if probe.alive %}
+      <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
+        <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-ok-dot);"></span>
+        Online
+      </span>
+      {% if probe.latency_ms is not none %}
+        <span class="text-[11px] font-mono nt-subtle-text tabular-nums">{{ probe.latency_ms }}ms</span>
+      {% endif %}
+    {% else %}
+      <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-err-bg); color: var(--nt-err);">
+        <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-err-dot);"></span>
+        Offline
+      </span>
+    {% endif %}
+  </div>
+  {% if probe.open_ports %}
+    <span class="text-[10px] font-mono nt-subtle-text">Ports: {{ probe.open_ports | join(', ') }}</span>
+  {% endif %}
+</div>

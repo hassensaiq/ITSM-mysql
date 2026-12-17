@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live Remote Support — {{ device.hostname }} ({{ target_ip or device.ip_address }}) — ALSAIQ IT Solutions</title>
+  <link rel="icon" type="image/png" href="/static/brand/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      --rv-bg: #0B1120;
+      --rv-glass: rgba(15, 23, 42, 0.76);
+      --rv-glass-card: rgba(15, 23, 42, 0.82);
+      --rv-border: rgba(56, 189, 248, 0.18);
+      --rv-border-strong: rgba(56, 189, 248, 0.34);
+    }
+    body {
+      background-color: var(--rv-bg);
+      background-image:
+        radial-gradient(ellipse at 15% 0%, rgba(14, 165, 233, 0.14), transparent 52%),
+        radial-gradient(ellipse at 85% 100%, rgba(56, 189, 248, 0.10), transparent 52%);
+      color: #F1F5F9;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      overflow: hidden;
+      user-select: none;
+    }
+    .glass-bar {
+      background: var(--rv-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-bottom: 1px solid var(--rv-border);
+    }
+    .glass-card {
+      background: var(--rv-glass-card);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid var(--rv-border);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+    }
+    #remote-canvas {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      outline: none;
+      box-shadow: 0 16px 56px rgba(0, 0, 0, 0.72);
+      background: #060B16;
+      border: 1px solid rgba(56, 189, 248, 0.16);
+    }
+    .tb-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      background: rgba(30, 41, 59, 0.72);
+      color: #E2E8F0;
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      transition: background-color 0.14s, border-color 0.14s, filter 0.14s, box-shadow 0.14s;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tb-btn:hover {
+      background: rgba(51, 65, 85, 0.85);
+      border-color: rgba(56, 189, 248, 0.45);
+    }
+    .tb-btn-primary {
+      background: linear-gradient(135deg, #0284C7 0%, #06B6D4 100%);
+      border-color: rgba(56, 189, 248, 0.75);
+      color: #FFFFFF;
+      font-weight: 600;
+      box-shadow: 0 0 18px rgba(6, 182, 212, 0.28);
+    }
+    .tb-btn-primary:hover { filter: brightness(1.1); }
+    .tb-btn-warn {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.55);
+      color: #FCD34D;
+      font-weight: 600;
+    }
+    .tb-btn-warn:hover { background: rgba(245, 158, 11, 0.24); }
+    .tb-btn-danger {
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(248, 113, 113, 0.55);
+      color: #FCA5A5;
+      font-weight: 600;
+    }
+    .tb-btn-danger:hover { background: rgba(239, 68, 68, 0.30); }
+    input[type="range"]#quality-slider {
+      accent-color: #38BDF8;
+    }
+  </style>
+</head>
+<body class="h-full flex flex-col">
+  {% set mode = viewer_mode if viewer_mode is defined else 'device_hub' %}
+  {% set ip_val = target_ip if target_ip is defined else device.ip_address %}
+  {% set default_control_on = false if mode == 'ip_relay' else true %}
+
+  <!-- Top Glassmorphic Control Toolbar -->
+  <header class="min-h-14 px-3.5 py-2 glass-bar flex flex-wrap items-center justify-between gap-2.5 flex-shrink-0 z-20">
+    <!-- Left: Back + Target Identity + Live Status -->
+    <div class="flex items-center gap-2.5 min-w-0">
+      <a href="/devices" class="tb-btn" title="Back to Devices">
+        <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+        <span class="hidden sm:inline">Back</span>
+      </a>
+      <span class="w-7 h-7 rounded-md bg-white p-0.5 flex items-center justify-center flex-shrink-0 shadow-sm">
+        <img src="/static/brand/logo_mark.png" alt="ALSAIQ" class="w-full h-full object-contain" />
+      </span>
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="host-title" class="text-sm font-bold tracking-tight truncate">{{ device.hostname }}</span>
+          <span class="font-mono text-xs px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-400/25">{{ ip_val }}</span>
+          <span id="status-badge" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30">
+            <span id="status-dot" class="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse"></span>
+            <span id="status-text">Connecting...</span>
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Control Mode, Shortcuts, Quality Slider, FPS Badge, Disconnect -->
+    <div class="flex items-center gap-1.5 flex-wrap justify-end">
+      <!-- FPS Badge -->
+      <span id="fps-badge"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md font-mono text-[11px] font-semibold bg-slate-900/80 text-cyan-300 border border-cyan-500/25 tabular-nums"
+            title="Live incoming stream framerate">
+        <span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>
+        <span id="fps-text">0 FPS</span>
+        <span id="res-text" class="hidden xl:inline text-slate-400 font-normal"></span>
+      </span>
+
+      <!-- Monitor Switcher (shown dynamically for multi-monitor sessions) -->
+      <select id="monitor-select" class="hidden px-2 py-1.5 text-xs rounded-md bg-slate-900/90 border border-slate-700 text-slate-200"></select>
+
+      <!-- View Only / Full Control Toggle -->
+      <button type="button"
+              id="btn-control-toggle"
+              class="tb-btn {{ 'tb-btn-primary' if default_control_on else 'tb-btn-warn' }}"
+              title="Toggle between View Only and Full Control">
+        <i data-lucide="{{ 'mouse-pointer-click' if default_control_on else 'eye' }}" class="w-3.5 h-3.5"></i>
+        <span id="control-toggle-label">{{ 'Full Control' if default_control_on else 'View Only' }}</span>
+      </button>
+
+      <!-- Win Key Shortcut -->
+      <button type="button" id="btn-win-key" class="tb-btn" title="Send Windows Key">
+        <i data-lucide="layout-grid" class="w-3.5 h-3.5 text-sky-400"></i>
+        <span>Win Key</span>
+      </button>
+
+      <!-- Task Manager Shortcut (Ctrl+Shift+Esc) -->
+      <button type="button" id="btn-task-mgr" class="tb-btn" title="Open Task Manager (Ctrl+Shift+Esc)">
+        <i data-lucide="activity" class="w-3.5 h-3.5 text-emerald-400"></i>
+        <span>Task Mgr</span>
+      </button>
+
+      <!-- Quality Slider -->
+      <div class="inline-flex items-center gap-2 px-2.5 py-1 rounded-md bg-slate-900/80 border border-slate-700/80 text-xs"
+           title="Adjust JPEG stream quality (25%–95%)">
+        <span class="text-[11px] text-slate-400">Quality</span>
+        <input id="quality-slider" type="range" min="25" max="95" step="5" value="65" class="w-20 cursor-pointer" />
+        <span id="quality-value" class="font-mono text-[11px] text-sky-300 w-8 text-right tabular-nums">65%</span>
+      </div>
+
+      <!-- Send Text / Clipboard Modal -->
+      <button type="button" id="btn-clipboard" class="tb-btn" title="Type text onto remote screen">
+        <i data-lucide="keyboard" class="w-3.5 h-3.5"></i>
+        <span class="hidden lg:inline">Type Text</span>
+      </button>
+
+      <!-- Save PNG Screenshot -->
+      <button type="button" id="btn-snap" class="tb-btn" title="Save Screenshot (.png)">
+        <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+      </button>
+
+      <!-- Fullscreen -->
+      <button type="button" id="btn-fullscreen" class="tb-btn" title="Fullscreen">
+        <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+      </button>
+
+      <!-- Disconnect / Reconnect Button -->
+      <button type="button" id="btn-disconnect" class="tb-btn tb-btn-danger" title="Disconnect remote session">
+        <i data-lucide="power" class="w-3.5 h-3.5"></i>
+        <span id="disconnect-label">Disconnect</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Remote Canvas Stage -->
+  <main id="stage" class="flex-1 relative flex items-center justify-center p-3 overflow-hidden">
+    <canvas id="remote-canvas" tabindex="0" class="hidden rounded-lg"></canvas>
+
+    <!-- Glassmorphic Waiting / Agent Offline Overlay -->
+    <div id="waiting-overlay" class="glass-card max-w-xl w-full rounded-2xl p-6 text-center space-y-4">
+      <div class="w-14 h-14 mx-auto rounded-2xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center shadow-lg">
+        <i data-lucide="monitor-play" class="w-7 h-7 text-sky-400"></i>
+      </div>
+      <div>
+        <h2 id="wait-title" class="text-base font-bold tracking-tight text-slate-100">
+          Waiting for Remote Agent on {{ device.hostname }}
+        </h2>
+        <p id="wait-desc" class="text-xs text-slate-400 mt-1.5 leading-relaxed">
+          Listening for an outbound WebSocket agent connection for
+          <span class="font-mono text-sky-300">{{ ip_val }}</span>.
+          Streaming starts automatically on connect and stays in <strong class="text-amber-300">View Only</strong> mode until you toggle <strong class="text-cyan-300">Full Control</strong>.
+        </p>
+      </div>
+
+      <!-- Live Inventory Snapshot (populated automatically when agent sends inventory JSON) -->
+      <div id="agent-inv-card" class="hidden p-3 rounded-xl bg-slate-950/70 border border-sky-500/20 text-left text-xs grid grid-cols-2 gap-2">
+        <div><span class="text-slate-500">OS:</span> <span id="inv-os" class="text-slate-200 font-medium">—</span></div>
+        <div><span class="text-slate-500">User:</span> <span id="inv-user" class="text-slate-200 font-medium">—</span></div>
+        <div><span class="text-slate-500">CPU:</span> <span id="inv-cpu" class="text-slate-200 font-mono text-[11px]">—</span></div>
+        <div><span class="text-slate-500">RAM:</span> <span id="inv-ram" class="text-slate-200 font-mono text-[11px]">—</span></div>
+      </div>
+
+      <div class="p-3.5 rounded-xl bg-slate-950/80 border border-slate-800 text-left space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-semibold text-slate-300">
+            {% if mode == 'ip_relay' %}
+              Start Client Agent on {{ ip_val }}:
+            {% else %}
+              Quick-Activate on {{ device.hostname }} (or deploy via GPO):
+            {% endif %}
+          </span>
+          <button type="button" id="btn-copy-cmd" class="tb-btn text-[11px] py-1 px-2.5">
+            <i data-lucide="copy" class="w-3 h-3"></i> Copy Command
+          </button>
+        </div>
+        <pre class="text-[11px] font-mono text-sky-300 bg-black/50 p-2.5 rounded-lg border border-slate-800/80 overflow-x-auto select-all">{{ remote_oneliner }}</pre>
+        <div class="flex flex-wrap gap-2 pt-0.5">
+          {% if mode != 'ip_relay' and device.id %}
+          <button type="button" id="btn-push-agent" data-device-id="{{ device.id }}" class="tb-btn tb-btn-primary text-[11px]">
+            <i data-lucide="send" class="w-3 h-3"></i>
+            <span id="push-agent-label">Push Live Agent Now</span>
+          </button>
+          <a href="/settings/remote-agent-installer?host={{ server_lan_ip }}" class="tb-btn text-[11px]">
+            <i data-lucide="download" class="w-3 h-3"></i> 1-Click .bat Installer
+          </a>
+          <a href="/settings#remote-agent" class="tb-btn text-[11px]">GPO Setup →</a>
+          {% elif mode == 'ip_relay' %}
+          <a href="/agent/client_agent.py" download class="tb-btn tb-btn-primary text-[11px]">
+            <i data-lucide="download" class="w-3 h-3"></i> Download client_agent.py
+          </a>
+          <a href="/agent/requirements.txt" download class="tb-btn text-[11px]">
+            <i data-lucide="file-text" class="w-3 h-3"></i> requirements.txt
+          </a>
+          {% if device.id %}
+          <a href="/devices/{{ device.id }}/remote" class="tb-btn text-[11px]">
+            <i data-lucide="screen-share" class="w-3 h-3"></i> Switch to Zero-Python Live Screen →
+          </a>
+          {% endif %}
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="flex items-center justify-center gap-2 text-xs text-slate-400">
+        <span class="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
+        <span>WebSocket relay active on <span class="font-mono text-slate-300">{{ ws_path if ws_path is defined else ('/ws/remote/viewer/' ~ device.id) }}</span></span>
+      </div>
+    </div>
+  </main>
+
+  <!-- Send Text / Type Modal -->
+  <div id="clip-modal" class="hidden fixed inset-0 z-40 bg-black/65 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="glass-card rounded-xl max-w-md w-full p-5 space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-semibold text-slate-100">Type Text onto Remote Screen</h3>
+        <button type="button" id="clip-close" class="text-slate-400 hover:text-white text-xs px-1.5 py-0.5">✕</button>
+      </div>
+      <p class="text-xs text-slate-400">Enter text or commands to type at the remote cursor (requires <strong class="text-cyan-300">Full Control</strong>).</p>
+      <textarea id="clip-text" rows="4" placeholder="Paste commands or text to type remotely..."
+                class="w-full px-3 py-2 text-xs font-mono rounded-lg bg-slate-950/90 border border-slate-700 text-slate-100 focus:outline-none focus:border-sky-400"></textarea>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" id="clip-cancel" class="tb-btn">Cancel</button>
+        <button type="button" id="btn-clip-type" class="tb-btn tb-btn-primary">Type on Screen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Banner -->
+  <div id="toast-box" class="hidden fixed bottom-4 right-4 z-50 px-3.5 py-2 rounded-lg glass-card border-cyan-400/40 text-xs text-slate-100 shadow-xl"></div>
+
+  <script>
+    (function () {
+      const VIEWER_MODE = {{ mode | tojson }};
+      const WS_PATH = {{ (ws_path if ws_path is defined else ('/ws/remote/viewer/' ~ device.id)) | tojson }};
+      const DEVICE_HOST = {{ device.hostname | tojson }};
+      const TARGET_IP = {{ ip_val | tojson }};
+      const REMOTE_ONELINER = {{ remote_oneliner | tojson }};
+      const REQUIRE_CONSENT = {{ 'true' if require_consent else 'false' }};
+
+      const canvas = document.getElementById('remote-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+      const overlay = document.getElementById('waiting-overlay');
+      const hostTitle = document.getElementById('host-title');
+      const waitTitle = document.getElementById('wait-title');
+      const waitDesc = document.getElementById('wait-desc');
+      const statusBadge = document.getElementById('status-badge');
+      const statusDot = document.getElementById('status-dot');
+      const statusText = document.getElementById('status-text');
+      const fpsText = document.getElementById('fps-text');
+      const resText = document.getElementById('res-text');
+      const monSel = document.getElementById('monitor-select');
+      const qualSlider = document.getElementById('quality-slider');
+      const qualVal = document.getElementById('quality-value');
+      const btnControl = document.getElementById('btn-control-toggle');
+      const controlLabel = document.getElementById('control-toggle-label');
+      const btnDisconnect = document.getElementById('btn-disconnect');
+      const disconnectLabel = document.getElementById('disconnect-label');
+      const clipModal = document.getElementById('clip-modal');
+      const clipText = document.getElementById('clip-text');
+      const toastBox = document.getElementById('toast-box');
+
+      const DEFAULT_WAIT_TITLE = waitTitle.textContent;
+      const DEFAULT_WAIT_DESC = waitDesc.innerHTML;
+
+      let ws = null;
+      let connected = false;
+      let agentOnline = false;
+      let controlEnabled = VIEWER_MODE !== 'ip_relay';
+      let manualDisconnect = false;
+      let frameCount = 0;
+      let lastFpsTick = performance.now();
+      let frameW = 0;
+      let frameH = 0;
+      let totalMonitors = 1;
+      let currentMonitor = 0;
+      let lastMoveSent = 0;
+      let drawingFrame = false;
+      let reconnectTimer = null;
+
+      function showToast(msg) {
+        toastBox.textContent = msg;
+        toastBox.classList.remove('hidden');
+        clearTimeout(showToast._t);
+        showToast._t = setTimeout(() => toastBox.classList.add('hidden'), 3000);
+      }
+
+      function setStatus(state, label) {
+        statusText.textContent = label;
+        if (state === 'ok') {
+          statusBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+          statusDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400';
+        } else if (state === 'err') {
+          statusBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-500/15 text-rose-300 border border-rose-500/30';
+          statusDot.className = 'w-1.5 h-1.5 rounded-full bg-rose-400';
+        } else {
+          statusBadge.className = 'inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30';
+          statusDot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse';
+        }
+      }
+
+      function renderControlButton() {
+        if (controlEnabled) {
+          btnControl.className = 'tb-btn tb-btn-primary';
+          controlLabel.textContent = 'Full Control';
+        } else {
+          btnControl.className = 'tb-btn tb-btn-warn';
+          controlLabel.textContent = 'View Only';
+        }
+      }
+
+      function renderDisconnectButton() {
+        if (manualDisconnect) {
+          btnDisconnect.className = 'tb-btn tb-btn-primary';
+          disconnectLabel.textContent = 'Reconnect';
+        } else {
+          btnDisconnect.className = 'tb-btn tb-btn-danger';
+          disconnectLabel.textContent = 'Disconnect';
+        }
+      }
+
+      function updateInventoryCard(inv) {
+        if (!inv || typeof inv !== 'object') return;
+        const card = document.getElementById('agent-inv-card');
+        if (inv.hostname) hostTitle.textContent = inv.hostname;
+        document.getElementById('inv-os').textContent = inv.os_firmware || '—';
+        document.getElementById('inv-user').textContent = inv.logged_in_user || '—';
+        document.getElementById('inv-cpu').textContent = inv.cpu_model || '—';
+        document.getElementById('inv-ram').textContent = inv.ram_gb ? (inv.ram_gb + ' GB') : '—';
+        card.classList.remove('hidden');
+      }
+
+      function updateMonitors(count, activeIdx) {
+        if (count === totalMonitors && monSel.options.length === count) {
+          monSel.value = String(activeIdx);
+          return;
+        }
+        totalMonitors = count;
+        currentMonitor = activeIdx;
+        if (count > 1) {
+          monSel.innerHTML = '';
+          for (let i = 0; i < count; i++) {
+            const opt = document.createElement('option');
+            opt.value = String(i);
+            opt.textContent = 'Display ' + (i + 1);
+            if (i === activeIdx) opt.selected = true;
+            monSel.appendChild(opt);
+          }
+          monSel.classList.remove('hidden');
+        } else {
+          monSel.classList.add('hidden');
+        }
+      }
+
+      function sendJson(obj) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify(obj));
+        }
+      }
+
+      function buildWsUrl() {
+        const proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+        if (VIEWER_MODE === 'ip_relay') {
+          return proto + location.host + WS_PATH;
+        }
+        const q = parseInt(qualSlider.value, 10) || 65;
+        const qs = new URLSearchParams({
+          fps: '10',
+          quality: String(q),
+          scale: '0.75',
+          view_only: controlEnabled ? '0' : '1',
+          require_consent: REQUIRE_CONSENT ? '1' : '0',
+        });
+        return proto + location.host + WS_PATH + '?' + qs.toString();
+      }
+
+      function connectWs() {
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        manualDisconnect = false;
+        waitTitle.textContent = DEFAULT_WAIT_TITLE;
+        waitDesc.innerHTML = DEFAULT_WAIT_DESC;
+        renderDisconnectButton();
+        setStatus('warn', 'Connecting...');
+
+        ws = new WebSocket(buildWsUrl());
+        ws.binaryType = 'arraybuffer';
+
+        ws.onopen = () => {
+          connected = true;
+          if (!agentOnline) setStatus('warn', 'Waiting for Agent');
+        };
+
+        ws.onmessage = async (ev) => {
+          if (typeof ev.data === 'string') {
+            let msg = null;
+            try { msg = JSON.parse(ev.data); } catch { return; }
+            if (msg.type === 'agent_online') {
+              agentOnline = true;
+              if (typeof msg.control_enabled === 'boolean') {
+                controlEnabled = msg.control_enabled;
+                renderControlButton();
+              }
+              if (msg.quality) {
+                qualSlider.value = String(msg.quality);
+                qualVal.textContent = msg.quality + '%';
+              }
+              if (msg.inventory) updateInventoryCard(msg.inventory);
+              const extra = msg.user || (msg.inventory && msg.inventory.logged_in_user) || '';
+              setStatus('ok', 'Live' + (extra ? ' • ' + extra : ''));
+              if (msg.monitors) updateMonitors(msg.monitors, currentMonitor);
+            } else if (msg.type === 'agent_offline' || msg.type === 'waiting_for_agent') {
+              agentOnline = false;
+              fpsText.textContent = '0 FPS';
+              resText.textContent = '';
+              canvas.classList.add('hidden');
+              overlay.classList.remove('hidden');
+              setStatus('warn', 'Waiting for Agent');
+            } else if (msg.type === 'inventory' && msg.data) {
+              updateInventoryCard(msg.data);
+            } else if (msg.type === 'control_state' && typeof msg.enabled === 'boolean') {
+              controlEnabled = msg.enabled;
+              renderControlButton();
+            } else if (msg.type === 'consent_denied') {
+              agentOnline = false;
+              canvas.classList.add('hidden');
+              overlay.classList.remove('hidden');
+              waitTitle.textContent = 'User Declined Remote Support';
+              waitDesc.textContent = msg.message || 'The logged-in user declined the remote session.';
+              setStatus('err', 'Declined');
+            }
+            return;
+          }
+
+          // Binary JPEG Frame: supports both raw JPEG (FF D8) and legacy 8-byte header + JPEG
+          const buf = ev.data;
+          if (!buf || buf.byteLength < 4 || drawingFrame) return;
+          drawingFrame = true;
+          try {
+            const bytes = new Uint8Array(buf);
+            let jpegSlice = bytes;
+            let headerW = 0;
+            let headerH = 0;
+            let mIdx = 0;
+            let mCnt = 0;
+
+            if (bytes[0] === 0xFF && bytes[1] === 0xD8) {
+              jpegSlice = bytes;
+            } else if (bytes.byteLength > 10 && bytes[8] === 0xFF && bytes[9] === 0xD8) {
+              const dv = new DataView(buf);
+              headerW = dv.getUint16(0, true);
+              headerH = dv.getUint16(2, true);
+              mIdx = dv.getUint16(4, true);
+              mCnt = dv.getUint16(6, true);
+              jpegSlice = new Uint8Array(buf, 8);
+            }
+
+            const jpegBlob = new Blob([jpegSlice], { type: 'image/jpeg' });
+            const bmp = await createImageBitmap(jpegBlob);
+            if (canvas.width !== bmp.width || canvas.height !== bmp.height) {
+              canvas.width = bmp.width;
+              canvas.height = bmp.height;
+              frameW = headerW || bmp.width;
+              frameH = headerH || bmp.height;
+            }
+            ctx.drawImage(bmp, 0, 0);
+            bmp.close();
+
+            if (canvas.classList.contains('hidden')) {
+              canvas.classList.remove('hidden');
+              overlay.classList.add('hidden');
+              canvas.focus();
+            }
+            if (!agentOnline) {
+              agentOnline = true;
+              setStatus('ok', 'Live');
+            }
+            if (mCnt > 0) updateMonitors(mCnt, mIdx);
+
+            frameCount++;
+            const now = performance.now();
+            if (now - lastFpsTick >= 1000) {
+              const fps = Math.round((frameCount * 1000) / (now - lastFpsTick));
+              frameCount = 0;
+              lastFpsTick = now;
+              fpsText.textContent = fps + ' FPS';
+              resText.textContent = frameW && frameH ? ('• ' + frameW + '×' + frameH) : '';
+            }
+          } catch {
+            // Ignore malformed frame
+          } finally {
+            drawingFrame = false;
+          }
+        };
+
+        ws.onerror = () => {
+          // Handled cleanly by onclose
+        };
+
+        ws.onclose = (ev) => {
+          connected = false;
+          agentOnline = false;
+          fpsText.textContent = '0 FPS';
+          if (ev.code === 4401) {
+            location.href = '/login?next=' + encodeURIComponent(location.pathname);
+            return;
+          }
+          canvas.classList.add('hidden');
+          overlay.classList.remove('hidden');
+          if (manualDisconnect) {
+            setStatus('err', 'Disconnected');
+            waitTitle.textContent = 'Session Disconnected';
+            waitDesc.textContent = 'Click Reconnect in the toolbar to re-open the live remote stream.';
+          } else {
+            setStatus('warn', 'Reconnecting...');
+            reconnectTimer = setTimeout(connectWs, 3000);
+          }
+        };
+      }
+
+      function getNormCoords(e) {
+        const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return null;
+        const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+        const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+        return { x: Number(x.toFixed(4)), y: Number(y.toFixed(4)) };
+      }
+
+      function buttonName(btn) {
+        if (btn === 2) return 'right';
+        if (btn === 1) return 'middle';
+        return 'left';
+      }
+
+      // Normalized Mouse Events
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+      canvas.addEventListener('mousemove', (e) => {
+        if (!controlEnabled || !agentOnline) return;
+        const now = performance.now();
+        if (now - lastMoveSent < 33) return;
+        lastMoveSent = now;
+        const c = getNormCoords(e);
+        if (c) sendJson({ type: 'mouse_move', x: c.x, y: c.y });
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        canvas.focus();
+        if (!controlEnabled || !agentOnline) return;
+        e.preventDefault();
+        const c = getNormCoords(e);
+        if (!c) return;
+        if (VIEWER_MODE === 'ip_relay') {
+          sendJson({ type: 'mouse_click', x: c.x, y: c.y, button: buttonName(e.button) });
+        } else {
+          sendJson({ type: 'mouse_down', x: c.x, y: c.y, button: buttonName(e.button) });
+        }
+      });
+
+      canvas.addEventListener('mouseup', (e) => {
+        if (!controlEnabled || !agentOnline || VIEWER_MODE === 'ip_relay') return;
+        e.preventDefault();
+        const c = getNormCoords(e);
+        if (c) sendJson({ type: 'mouse_up', x: c.x, y: c.y, button: buttonName(e.button) });
+      });
+
+      canvas.addEventListener('dblclick', (e) => {
+        if (!controlEnabled || !agentOnline || VIEWER_MODE !== 'ip_relay') return;
+        e.preventDefault();
+        const c = getNormCoords(e);
+        if (c) sendJson({ type: 'mouse_double_click', x: c.x, y: c.y, button: buttonName(e.button) });
+      });
+
+      canvas.addEventListener('wheel', (e) => {
+        if (!controlEnabled || !agentOnline) return;
+        e.preventDefault();
+        const c = getNormCoords(e);
+        const delta = e.deltaY < 0 ? 120 : -120;
+        if (VIEWER_MODE === 'ip_relay') {
+          sendJson({ type: 'mouse_scroll', x: c ? c.x : 0.5, y: c ? c.y : 0.5, delta_y: delta });
+        } else {
+          sendJson({ type: 'mouse_wheel', delta });
+        }
+      }, { passive: false });
+
+      // Normalized Keyboard Events
+      const SPECIAL_VK = {
+        Backspace: 0x08, Tab: 0x09, Enter: 0x0D, Shift: 0x10, Control: 0x11, Alt: 0x12,
+        Pause: 0x13, CapsLock: 0x14, Escape: 0x1B, ' ': 0x20,
+        PageUp: 0x21, PageDown: 0x22, End: 0x23, Home: 0x24,
+        ArrowLeft: 0x25, ArrowUp: 0x26, ArrowRight: 0x27, ArrowDown: 0x28,
+        Insert: 0x2D, Delete: 0x2E, Meta: 0x5B,
+        F1: 0x70, F2: 0x71, F3: 0x72, F4: 0x73, F5: 0x74, F6: 0x75,
+        F7: 0x76, F8: 0x77, F9: 0x78, F10: 0x79, F11: 0x7A, F12: 0x7B,
+      };
+
+      function resolveVk(e) {
+        if (SPECIAL_VK[e.key] !== undefined) return SPECIAL_VK[e.key];
+        if (e.code && e.code.startsWith('Key') && e.code.length === 4) return e.code.charCodeAt(3);
+        if (e.code && e.code.startsWith('Digit') && e.code.length === 6) return e.code.charCodeAt(5);
+        return e.keyCode || 0;
+      }
+
+      canvas.addEventListener('keydown', (e) => {
+        if (!controlEnabled || !agentOnline) return;
+        e.preventDefault();
+
+        if (VIEWER_MODE === 'ip_relay') {
+          if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+          if (e.ctrlKey || e.altKey || e.metaKey) {
+            const keys = [];
+            if (e.ctrlKey) keys.push('ctrl');
+            if (e.altKey) keys.push('alt');
+            if (e.shiftKey) keys.push('shift');
+            if (e.metaKey) keys.push('win');
+            keys.push(e.key.length === 1 ? e.key.toLowerCase() : e.key);
+            sendJson({ type: 'hotkey', keys });
+            return;
+          }
+          if (e.key.length === 1) {
+            sendJson({ type: 'type_text', text: e.key });
+          } else {
+            sendJson({ type: 'key_press', key: e.key });
+          }
+          return;
+        }
+
+        if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
+          sendJson({ type: 'type_text', text: e.key });
+          return;
+        }
+        const vk = resolveVk(e);
+        if (vk > 0) sendJson({ type: 'key_down', vk });
+      });
+
+      canvas.addEventListener('keyup', (e) => {
+        if (!controlEnabled || !agentOnline || VIEWER_MODE === 'ip_relay') return;
+        if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) return;
+        e.preventDefault();
+        const vk = resolveVk(e);
+        if (vk > 0) sendJson({ type: 'key_up', vk });
+      });
+
+      // Toolbar Controls
+      btnControl.addEventListener('click', () => {
+        controlEnabled = !controlEnabled;
+        renderControlButton();
+        if (VIEWER_MODE === 'ip_relay') {
+          sendJson({ type: 'set_control', enabled: controlEnabled });
+        } else {
+          sendJson({ type: 'set_view_only', view_only: !controlEnabled });
+        }
+        showToast(controlEnabled ? 'Full Control enabled' : 'Switched to View Only mode');
+      });
+
+      document.getElementById('btn-win-key').addEventListener('click', () => {
+        if (!controlEnabled) { showToast('Switch to Full Control first'); return; }
+        if (VIEWER_MODE === 'ip_relay') {
+          sendJson({ type: 'key_press', key: 'win' });
+        } else {
+          sendJson({ type: 'special_key', action: 'win_r' });
+        }
+        showToast('Sent Win Key');
+      });
+
+      document.getElementById('btn-task-mgr').addEventListener('click', () => {
+        if (!controlEnabled) { showToast('Switch to Full Control first'); return; }
+        if (VIEWER_MODE === 'ip_relay') {
+          sendJson({ type: 'hotkey', keys: ['ctrl', 'shift', 'esc'] });
+        } else {
+          sendJson({ type: 'special_key', action: 'task_mgr' });
+        }
+        showToast('Sent Task Manager shortcut (Ctrl+Shift+Esc)');
+      });
+
+      qualSlider.addEventListener('input', () => {
+        qualVal.textContent = qualSlider.value + '%';
+      });
+      qualSlider.addEventListener('change', () => {
+        const q = parseInt(qualSlider.value, 10) || 65;
+        qualVal.textContent = q + '%';
+        sendJson({ type: 'set_quality', quality: q });
+        showToast('Stream quality set to ' + q + '%');
+      });
+
+      monSel.addEventListener('change', () => {
+        currentMonitor = parseInt(monSel.value, 10) || 0;
+        sendJson({ type: 'switch_monitor', monitor: currentMonitor });
+        showToast('Switched to Display ' + (currentMonitor + 1));
+      });
+
+      document.getElementById('btn-clipboard').addEventListener('click', () => {
+        clipModal.classList.remove('hidden');
+        clipText.focus();
+      });
+      document.getElementById('clip-close').addEventListener('click', () => clipModal.classList.add('hidden'));
+      document.getElementById('clip-cancel').addEventListener('click', () => clipModal.classList.add('hidden'));
+      document.getElementById('btn-clip-type').addEventListener('click', () => {
+        if (!controlEnabled) { showToast('Switch to Full Control first'); return; }
+        if (clipText.value) {
+          sendJson({ type: 'type_text', text: clipText.value });
+          showToast('Typed text onto remote screen');
+        }
+        clipModal.classList.add('hidden');
+        canvas.focus();
+      });
+
+      document.getElementById('btn-snap').addEventListener('click', () => {
+        if (!canvas.width) { showToast('No live frame to capture yet'); return; }
+        const a = document.createElement('a');
+        a.href = canvas.toDataURL('image/png');
+        a.download = (DEVICE_HOST || TARGET_IP) + '_screen.png';
+        a.click();
+        showToast('Saved screenshot!');
+      });
+
+      document.getElementById('btn-fullscreen').addEventListener('click', () => {
+        if (!document.fullscreenElement) {
+          document.documentElement.requestFullscreen().catch(() => {});
+        } else {
+          document.exitFullscreen().catch(() => {});
+        }
+      });
+
+      btnDisconnect.addEventListener('click', () => {
+        if (!manualDisconnect && ws && (connected || ws.readyState === WebSocket.CONNECTING)) {
+          manualDisconnect = true;
+          renderDisconnectButton();
+          ws.close(1000, 'User disconnected');
+        } else {
+          connectWs();
+        }
+      });
+
+      document.getElementById('btn-copy-cmd').addEventListener('click', () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(REMOTE_ONELINER).then(() => showToast('Copied agent command!')).catch(() => {});
+        }
+      });
+
+      const btnPushAgent = document.getElementById('btn-push-agent');
+      if (btnPushAgent) {
+        btnPushAgent.addEventListener('click', async () => {
+          const devId = btnPushAgent.dataset.deviceId;
+          const lbl = document.getElementById('push-agent-label');
+          if (!devId) return;
+          btnPushAgent.disabled = true;
+          if (lbl) lbl.textContent = 'Pushing Agent...';
+          try {
+            const resp = await fetch('/devices/' + devId + '/push-remote-agent', {
+              method: 'POST',
+              headers: { 'Accept': 'application/json' },
+            });
+            const data = await resp.json().catch(() => ({}));
+            showToast(data.message || (resp.ok ? 'Agent pushed — waiting for stream...' : 'Remote push failed'));
+          } catch {
+            showToast('Failed to contact server for remote agent push');
+          } finally {
+            btnPushAgent.disabled = false;
+            if (lbl) lbl.textContent = 'Push Live Agent Now';
+          }
+        });
+      }
+
+      if (window.lucide) lucide.createIcons();
+      renderControlButton();
+      renderDisconnectButton();
+      connectWs();
+    })();
+  </script>
+</body>
+</html>

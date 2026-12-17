@@ -1,0 +1,125 @@
+<div class="p-5 space-y-5">
+  <div class="flex items-start justify-between gap-4 pb-4 border-b nt-divider">
+    <div>
+      <div class="flex items-center gap-2">
+        <h2 class="text-lg font-semibold font-mono tabular-nums">{{ ip_address }}</h2>
+        {% if is_gateway %}
+          <span class="px-2 py-0.5 text-[11px] rounded font-medium nt-muted" style="background-color: var(--nt-hover);">Gateway</span>
+        {% endif %}
+        {% set st = ip_rec.status if ip_rec else 'Available' %}
+        <span class="px-2 py-0.5 rounded text-[11px] font-medium"
+              style="{{ 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' if st == 'Reserved' else 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);' if st == 'Used' else 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' }}">
+          {{ st }}
+        </span>
+      </div>
+      <p class="text-xs nt-muted mt-1">VLAN {{ vlan.vlan_id }} — {{ vlan.name }} (<span class="font-mono">{{ vlan.subnet_cidr }}</span>)</p>
+    </div>
+    <button type="button" @click="$dispatch('close-drawer')" class="p-1.5 nt-btn-secondary">
+      <i data-lucide="x" class="w-4 h-4"></i>
+    </button>
+  </div>
+
+  {% if ip_rec %}
+  <dl class="grid grid-cols-2 gap-3 text-xs rounded-md border nt-divider p-3.5" style="background-color: var(--nt-subtle);">
+    <div>
+      <dt class="text-[11px] nt-subtle-text">Reverse DNS / Hostname</dt>
+      <dd class="font-medium mt-0.5">{{ ip_rec.hostname or '—' }}</dd>
+    </div>
+    <div>
+      <dt class="text-[11px] nt-subtle-text">MAC Address</dt>
+      <dd class="font-mono font-medium mt-0.5">{{ ip_rec.mac_address or '—' }}</dd>
+    </div>
+    <div>
+      <dt class="text-[11px] nt-subtle-text">OUI Vendor</dt>
+      <dd class="font-medium mt-0.5">{{ ip_rec.vendor or '—' }}</dd>
+    </div>
+    <div>
+      <dt class="text-[11px] nt-subtle-text">Open Ports</dt>
+      <dd class="font-mono font-medium mt-0.5" style="color: var(--nt-accent-text);">{{ ip_rec.open_ports or '—' }}</dd>
+    </div>
+    <div class="col-span-2">
+      <dt class="text-[11px] nt-subtle-text">Note</dt>
+      <dd class="nt-muted mt-0.5">{{ ip_rec.note or '—' }}</dd>
+    </div>
+  </dl>
+  {% endif %}
+
+  <!-- Reserve / Release Controls -->
+  <div class="nt-card p-4 space-y-3">
+    <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">IP Pool Status</h3>
+    {% if not ip_rec or ip_rec.status != 'Reserved' %}
+      <form method="post" action="/vlans/{{ vlan.id }}/ip-reserve" class="flex gap-2">
+        <input type="hidden" name="ip_address" value="{{ ip_address }}" />
+        <input type="hidden" name="action" value="reserve" />
+        <input type="text" name="note" placeholder="Reservation note (e.g. DHCP exclusion, Printer)..."
+               class="flex-1 px-2.5 py-1.5 text-xs nt-input" />
+        <button type="submit" class="px-3 py-1.5 text-xs nt-btn-secondary">
+          Mark Reserved
+        </button>
+      </form>
+    {% endif %}
+    {% if ip_rec %}
+      <form method="post" action="/vlans/{{ vlan.id }}/ip-reserve">
+        <input type="hidden" name="ip_address" value="{{ ip_address }}" />
+        <input type="hidden" name="action" value="release" />
+        <button type="submit" class="w-full px-3 py-1.5 text-xs nt-btn-secondary">
+          Release IP Back to Available
+        </button>
+      </form>
+    {% endif %}
+  </div>
+
+  <!-- Assign / Register Device to this IP -->
+  <div class="nt-card p-4">
+    <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text mb-3">Assign New Device to {{ ip_address }}</h3>
+    <form method="post" action="/devices" class="space-y-3">
+      <input type="hidden" name="vlan_id" value="{{ vlan.id }}" />
+      <input type="hidden" name="ip_address" value="{{ ip_address }}" />
+      <input type="hidden" name="redirect_to" value="/vlans?vlan_id={{ vlan.id }}" />
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Hostname *</label>
+          <input type="text" name="hostname" required value="{{ ip_rec.hostname if ip_rec and ip_rec.hostname else '' }}" placeholder="DEV-PC-01"
+                 class="w-full px-3 py-1.5 text-xs nt-input" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Device Type *</label>
+          <select name="device_type" class="w-full px-3 py-1.5 text-xs nt-input">
+            {% for dt in device_types %}<option value="{{ dt }}">{{ dt }}</option>{% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">MAC Address</label>
+          <input type="text" name="mac_address" value="{{ ip_rec.mac_address if ip_rec and ip_rec.mac_address else '' }}" placeholder="AA:BB:CC:DD:EE:FF"
+                 class="w-full px-3 py-1.5 text-xs font-mono nt-input" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Location</label>
+          <input type="text" name="department_location" placeholder="Office / Rack"
+                 class="w-full px-3 py-1.5 text-xs nt-input" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Local Admin User</label>
+          <input type="text" name="admin_username" placeholder="{{ vlan.default_admin_user or 'Administrator' }}"
+                 class="w-full px-3 py-1.5 text-xs nt-input" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Admin Password</label>
+          <input type="password" name="admin_password" placeholder="Encrypted at rest"
+                 class="w-full px-3 py-1.5 text-xs nt-input" />
+        </div>
+      </div>
+
+      <button type="submit" class="w-full px-3.5 py-2 text-xs nt-btn-primary">
+        Save &amp; Assign Device
+      </button>
+    </form>
+  </div>
+</div>

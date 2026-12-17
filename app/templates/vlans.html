@@ -1,0 +1,311 @@
+{% extends "base.html" %}
+{% block title %}VLANs &amp; IPAM — NetTrack{% endblock %}
+
+{% block content %}
+<div x-data="{
+  showAddVlan: false,
+  showEditVlan: false,
+  showScanModal: false,
+  showScanAllModal: false,
+  fullAdminSpecs: {{ 'true' if default_full_spec else 'false' }},
+  editVlan: { id: '', vlan_id: '', name: '', subnet_cidr: '', gateway: '', description: '', default_admin_user: '', has_default_password: false }
+}">
+  <!-- Command Header -->
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 mb-5 border-b nt-divider">
+    <div>
+      <h1 class="text-xl font-semibold tracking-tight">VLANs &amp; IP Address Management</h1>
+      <p class="text-xs nt-muted mt-0.5">Subnet pool allocation, async host discovery, ARP/OUI vendor lookup, and WinRM/WMI/SSH inventory sweeps.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 self-start">
+      {% if vlans %}
+      <form method="post" action="/vlans/sync-snmp-arp" class="inline"
+            @submit="addToast('Walking SNMP ARP & Switch Bridge FDB tables to map cross-VLAN MACs & switch ports...', 'info')">
+        <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary"
+                title="Query SNMP ARP & BRIDGE-MIB tables on gateways & switches to backfill cross-VLAN MACs and physical switch ports">
+          <i data-lucide="network" class="w-3.5 h-3.5"></i> Sync SNMP MACs &amp; Switch Ports
+        </button>
+      </form>
+      <button type="button" @click="showScanAllModal = true" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+        <i data-lucide="globe" class="w-3.5 h-3.5"></i> Scan All VLANs ({{ vlans|length }})
+      </button>
+      {% endif %}
+      <button @click="showAddVlan = true" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add VLAN
+      </button>
+    </div>
+  </div>
+
+  <!-- Apple Segmented VLAN Tabs -->
+  {% if vlans %}
+  <div class="inline-flex flex-wrap items-center gap-1 nt-segmented mb-4">
+    {% for v in vlans %}
+      <a href="/vlans?vlan_id={{ v.id }}"
+         class="px-3 py-1.5 text-xs font-medium nt-seg-item {{ 'active font-semibold' if selected_vlan and selected_vlan.id == v.id else '' }}">
+        VLAN {{ v.vlan_id }}: {{ v.name }}
+        <span class="ml-1 font-mono text-[11px] nt-subtle-text">{{ v.subnet_cidr }}</span>
+      </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if selected_vlan and ipam %}
+    <!-- Selected VLAN Command Toolbar -->
+    <div class="nt-card p-3.5 mb-4 flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
+      <div>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-sm font-semibold">VLAN {{ selected_vlan.vlan_id }} — {{ selected_vlan.name }}</h2>
+          <span class="font-mono text-xs px-2 py-0.5 rounded" style="background-color: var(--nt-subtle); border: 1px solid var(--nt-border);">{{ selected_vlan.subnet_cidr }}</span>
+          {% if selected_vlan.gateway %}
+            <span class="text-xs nt-muted">GW <span class="font-mono">{{ selected_vlan.gateway }}</span></span>
+          {% endif %}
+          {% if selected_vlan.default_admin_user %}
+            <span class="text-[11px] px-2 py-0.5 rounded font-medium" style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">
+              Admin: <span class="font-mono">{{ selected_vlan.default_admin_user }}</span>{% if selected_vlan.has_default_password %} (Encrypted){% endif %}
+            </span>
+          {% endif %}
+        </div>
+        {% if selected_vlan.description %}
+          <p class="text-xs nt-subtle-text mt-1">{{ selected_vlan.description }}</p>
+        {% endif %}
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <form method="get" action="/vlans" class="flex flex-wrap items-center gap-2">
+          <input type="hidden" name="vlan_id" value="{{ selected_vlan.id }}" />
+          <input type="text" name="q" value="{{ q }}" placeholder="Filter IP, host, MAC..."
+                 class="px-2.5 py-1.5 text-xs nt-input w-44" />
+          <select name="status_filter" onchange="this.form.submit()" class="px-2.5 py-1.5 text-xs nt-input">
+            {% for st in ['All', 'Used', 'Available', 'Reserved'] %}
+              <option value="{{ st }}" {{ 'selected' if status_filter == st else '' }}>{{ st }}</option>
+            {% endfor %}
+          </select>
+        </form>
+
+        <label class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md border nt-divider cursor-pointer select-none text-xs whitespace-nowrap" style="background-color: var(--nt-subtle);">
+          <input type="checkbox" x-model="fullAdminSpecs" class="sr-only peer" />
+          <div class="w-8 h-[18px] rounded-full relative transition after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:w-3.5 after:h-3.5 after:rounded-full after:shadow-sm after:transition-all peer-checked:after:translate-x-[14px]"
+               :style="{ backgroundColor: fullAdminSpecs ? 'var(--nt-accent)' : '#C7C7CC' }"></div>
+          <span class="font-medium nt-muted">Full Admin Spec Extraction</span>
+        </label>
+
+        <button type="button" @click="showScanModal = true" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+          <i data-lucide="radar" class="w-3.5 h-3.5"></i> Scan VLAN
+        </button>
+
+        <a href="/vlans/{{ selected_vlan.id }}/export"
+           @click="addToast('Exporting VLAN {{ selected_vlan.vlan_id }} to Excel...', 'info')"
+           class="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs nt-btn-secondary">
+          <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Excel
+        </a>
+
+        <button type="button"
+                @click='editVlan = {
+                  id: {{ selected_vlan.id }},
+                  vlan_id: {{ selected_vlan.vlan_id }},
+                  name: {{ selected_vlan.name | tojson }},
+                  subnet_cidr: {{ selected_vlan.subnet_cidr | tojson }},
+                  gateway: {{ (selected_vlan.gateway or "") | tojson }},
+                  description: {{ (selected_vlan.description or "") | tojson }},
+                  default_admin_user: {{ (selected_vlan.default_admin_user or "") | tojson }},
+                  has_default_password: {{ "true" if selected_vlan.has_default_password else "false" }}
+                }; showEditVlan = true'
+                class="px-2.5 py-1.5 text-xs nt-btn-secondary">
+          Edit
+        </button>
+
+        <form method="post" action="/vlans/{{ selected_vlan.id }}/delete"
+              onsubmit="return confirm('Delete VLAN {{ selected_vlan.vlan_id }}? Linked devices will remain unlinked.');">
+          <button type="submit" class="px-2.5 py-1.5 text-xs nt-btn-danger">Delete</button>
+        </form>
+      </div>
+    </div>
+
+    <div id="ipam-grid-container">
+      {% include "partials/ip_grid.html" %}
+    </div>
+
+    <!-- Scan All VLANs Modal -->
+    <div x-show="showScanAllModal" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+      <div @click.away="showScanAllModal = false" class="nt-card shadow-xl max-w-md w-full p-5">
+        <h3 class="text-base font-semibold mb-1">Scan All VLANs Together ({{ vlans|length }} Subnets)</h3>
+        <p class="text-xs nt-muted mb-3">Sequentially sweeps every configured VLAN with live progress:</p>
+        <div class="flex flex-wrap gap-1.5 mb-4">
+          {% for v in vlans %}
+            <span class="font-mono text-[11px] px-2 py-0.5 rounded border nt-divider" style="background-color: var(--nt-subtle);">
+              VLAN {{ v.vlan_id }} ({{ v.subnet_cidr }})
+            </span>
+          {% endfor %}
+        </div>
+        <form hx-post="/vlans/scan-all"
+              hx-target="#ipam-grid-container"
+              hx-swap="innerHTML"
+              @submit="showScanAllModal = false; addToast('Started full network scan across all {{ vlans|length }} VLANs...', 'info')"
+              class="space-y-3">
+          <input type="hidden" name="async_job" value="1" />
+          <input type="hidden" name="selected_vlan_id" value="{{ selected_vlan.id }}" />
+          <label class="flex items-start gap-2.5 p-3 rounded-md border nt-divider cursor-pointer" style="background-color: var(--nt-subtle);">
+            <input type="checkbox" name="fetch_specs" value="on" x-model="fullAdminSpecs" class="mt-0.5" />
+            <div>
+              <div class="text-xs font-semibold">Full Admin Spec Extraction (WinRM / WMI / SSH)</div>
+              <div class="text-[11px] nt-muted">Uses Global &amp; per-VLAN Vault credentials (or overrides below) to pull hardware specs on all live hosts.</div>
+            </div>
+          </label>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium nt-muted mb-1">Admin Username (Optional)</label>
+              <input type="text" name="auth_username" placeholder="Uses Vault if blank" class="w-full px-3 py-1.5 text-sm nt-input" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium nt-muted mb-1">Admin Password (Optional)</label>
+              <input type="password" name="auth_password" placeholder="Uses Vault if blank" class="w-full px-3 py-1.5 text-sm nt-input" />
+            </div>
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="showScanAllModal = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Cancel</button>
+            <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Start Full Network Scan</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Scan VLAN Modal -->
+    <div x-show="showScanModal" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+      <div @click.away="showScanModal = false" class="nt-card shadow-xl max-w-md w-full p-5">
+        <h3 class="text-base font-semibold mb-1">Scan VLAN {{ selected_vlan.vlan_id }} ({{ selected_vlan.subnet_cidr }})</h3>
+        <p class="text-xs nt-muted mb-4">Runs ICMP ping, ARP/OUI vendor lookup, and TCP port probes (22, 80, 443, 445, 3389, 5985).</p>
+        <form hx-post="/vlans/{{ selected_vlan.id }}/scan"
+              hx-target="#ipam-grid-container"
+              hx-swap="innerHTML"
+              @submit="showScanModal = false; addToast('Started subnet scan on {{ selected_vlan.subnet_cidr }}...', 'info')"
+              class="space-y-3">
+          <input type="hidden" name="async_job" value="1" />
+          <label class="flex items-start gap-2.5 p-3 rounded-md border nt-divider cursor-pointer" style="background-color: var(--nt-subtle);">
+            <input type="checkbox" name="fetch_specs" value="on" x-model="fullAdminSpecs" class="mt-0.5" />
+            <div>
+              <div class="text-xs font-semibold">Full Admin Spec Extraction (WinRM / SSH)</div>
+              <div class="text-[11px] nt-muted">Extracts CPU, RAM, Disk, OS, Serial &amp; Logged-in User using Vault credentials or overrides below.</div>
+            </div>
+          </label>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium nt-muted mb-1">Admin Username (Optional)</label>
+              <input type="text" name="auth_username" placeholder="{{ selected_vlan.default_admin_user or 'Administrator' }}" class="w-full px-3 py-1.5 text-sm nt-input" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium nt-muted mb-1">Admin Password (Optional)</label>
+              <input type="password" name="auth_password" placeholder="Uses Vault if blank" class="w-full px-3 py-1.5 text-sm nt-input" />
+            </div>
+          </div>
+          <div class="flex justify-end gap-2 pt-2">
+            <button type="button" @click="showScanModal = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Cancel</button>
+            <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Start Scan</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {% else %}
+    <div class="nt-card p-10 text-center">
+      <p class="text-xs nt-muted mb-3">No VLANs configured yet.</p>
+      <button @click="showAddVlan = true" class="px-4 py-2 text-xs nt-btn-primary">Create First VLAN</button>
+    </div>
+  {% endif %}
+
+  <!-- Add VLAN Modal -->
+  <div x-show="showAddVlan" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div @click.away="showAddVlan = false" class="nt-card shadow-xl max-w-md w-full p-5">
+      <h3 class="text-base font-semibold mb-4">Add VLAN</h3>
+      <form method="post" action="/vlans" class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">VLAN ID *</label>
+            <input type="number" name="vlan_id" required min="1" max="4094" placeholder="30" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Name *</label>
+            <input type="text" name="name" required placeholder="Servers-DMZ" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Subnet CIDR *</label>
+            <input type="text" name="subnet_cidr" required placeholder="192.168.30.0/24" class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Gateway IP</label>
+            <input type="text" name="gateway" placeholder="192.168.30.1" class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Default Admin User</label>
+            <input type="text" name="default_admin_user" placeholder="Administrator" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Default Password</label>
+            <input type="password" name="default_admin_password" placeholder="Encrypted at rest" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Description</label>
+          <textarea name="description" rows="2" class="w-full px-3 py-1.5 text-sm nt-input"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="showAddVlan = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Cancel</button>
+          <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Save VLAN</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Edit VLAN Modal -->
+  <div x-show="showEditVlan" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div @click.away="showEditVlan = false" class="nt-card shadow-xl max-w-md w-full p-5">
+      <h3 class="text-base font-semibold mb-4">Edit VLAN</h3>
+      <form method="post" :action="'/vlans/' + editVlan.id + '/edit'" class="space-y-3">
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">VLAN ID *</label>
+            <input type="number" name="vlan_id" required min="1" max="4094" x-model="editVlan.vlan_id" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Name *</label>
+            <input type="text" name="name" required x-model="editVlan.name" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Subnet CIDR *</label>
+            <input type="text" name="subnet_cidr" required x-model="editVlan.subnet_cidr" class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Gateway IP</label>
+            <input type="text" name="gateway" x-model="editVlan.gateway" class="w-full px-3 py-1.5 text-sm font-mono nt-input" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Default Admin User</label>
+            <input type="text" name="default_admin_user" x-model="editVlan.default_admin_user" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">New Default Password</label>
+            <input type="password" name="default_admin_password" :placeholder="editVlan.has_default_password ? 'Saved (blank to keep)' : 'Optional'" class="w-full px-3 py-1.5 text-sm nt-input" />
+          </div>
+        </div>
+        <label class="flex items-center gap-2 text-xs nt-muted" x-show="editVlan.has_default_password">
+          <input type="checkbox" name="clear_default_password" value="on" />
+          Clear saved default password
+        </label>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Description</label>
+          <textarea name="description" rows="2" x-model="editVlan.description" class="w-full px-3 py-1.5 text-sm nt-input"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="showEditVlan = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Cancel</button>
+          <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

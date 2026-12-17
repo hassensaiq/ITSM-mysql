@@ -1,0 +1,163 @@
+<div class="overflow-x-auto">
+  <table class="min-w-full text-xs">
+    <thead class="nt-thead">
+      <tr>
+        <th class="pl-2.5 pr-1.5 py-2 text-left w-7">
+          <input id="select-all-tickets-cb" type="checkbox"
+                 @change="toggleAllVisible($event.target.checked)"
+                 class="rounded cursor-pointer" title="Select all visible tickets" />
+        </th>
+        <th class="px-1.5 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Ticket</th>
+        <th class="px-1.5 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Priority &amp; SLA</th>
+        <th class="px-1.5 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Requester</th>
+        <th class="px-1.5 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Problem &amp; Category</th>
+        <th class="px-1.5 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Affected PC / IP</th>
+        <th class="px-1.5 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Assign To</th>
+        <th class="px-1.5 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Status</th>
+        <th class="px-1.5 py-2 text-right text-[10px] font-semibold uppercase tracking-wider nt-subtle-text hidden 2xl:table-cell">Created</th>
+      </tr>
+    </thead>
+    <tbody class="divide-y nt-divider">
+      {% for t in tickets %}
+      <tr hx-get="/tickets/{{ t.id }}/drawer"
+          hx-target="#global-drawer-content"
+          hx-swap="innerHTML"
+          @click="$dispatch('open-drawer')"
+          class="nt-row-hover cursor-pointer transition align-middle">
+        <td class="pl-2.5 pr-1.5 py-2.5" @click.stop>
+          <input type="checkbox"
+                 value="{{ t.id }}"
+                 class="ticket-row-cb rounded cursor-pointer"
+                 :checked="selectedIds.includes('{{ t.id }}')"
+                 @change="toggleTicketId({{ t.id }})" />
+        </td>
+        <td class="px-1.5 py-2.5 whitespace-nowrap">
+          <div class="font-mono text-xs font-semibold tabular-nums" style="color: var(--nt-accent-text);">{{ t.ticket_code }}</div>
+          <div class="font-mono text-[10px] nt-subtle-text tabular-nums 2xl:hidden">{{ t.created_at.strftime('%m-%d %H:%M') if t.created_at else '' }}</div>
+        </td>
+        <td class="px-1.5 py-2.5 whitespace-nowrap">
+          <div class="flex flex-col items-start gap-0.5">
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-medium"
+                  style="{{ 'background-color: var(--nt-err-bg); color: var(--nt-err);' if t.priority in ['Critical', 'Urgent'] else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' if t.priority == 'High' else 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);' if t.priority == 'Medium' else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+              {{ t.priority }}
+            </span>
+            {% if t.sla_status != 'resolved' %}
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold"
+                  data-sla-due="{{ t.sla_due_iso }}"
+                  data-sla-total="{{ t.sla_target_minutes }}"
+                  title="{{ t.priority }} SLA Target: {{ t.sla_target_label }}"
+                  style="{{ 'background-color: var(--nt-err-bg); color: var(--nt-err);' if t.sla_status == 'breached' else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' if t.sla_status == 'warning' else 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' }}">
+              SLA: {{ t.sla_label }}
+            </span>
+            {% else %}
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium"
+                  title="{{ t.priority }} SLA Target: {{ t.sla_target_label }}"
+                  style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
+              SLA: Resolved
+            </span>
+            {% endif %}
+          </div>
+        </td>
+        <td class="px-1.5 py-2.5 max-w-[105px]">
+          <div class="text-xs font-semibold truncate" title="{{ t.requester or 'IT Admin' }}">{{ t.requester or 'IT Admin' }}</div>
+          <div class="text-[10px] nt-muted truncate" title="{{ t.department or 'General' }} • {{ t.source or 'Admin Console' }}">
+            {{ t.department or 'General' }}
+          </div>
+        </td>
+        <td class="px-1.5 py-2.5 max-w-[155px]">
+          <div class="font-semibold text-xs truncate flex items-center gap-1" title="{{ t.title }}">
+            <span class="truncate">{{ t.title }}</span>
+            {% if t.attachment_filename %}
+              <i data-lucide="paperclip" class="w-3 h-3 nt-subtle-text flex-shrink-0" title="Has attachment"></i>
+            {% endif %}
+          </div>
+          <div class="text-[10px] nt-muted mt-0.5 flex items-center gap-1 truncate">
+            <span class="truncate">{{ t.category }}</span>
+            {% if t.manager_instructions %}
+              <span class="px-1 rounded text-[9px] font-semibold flex-shrink-0"
+                    style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);"
+                    title="Manager Note: {{ t.manager_instructions }}">Note</span>
+            {% endif %}
+            {% if active_viewers_map is defined and active_viewers_map.get(t.id) %}
+              <span class="inline-flex items-center gap-1 px-1.5 rounded text-[9px] font-semibold flex-shrink-0"
+                    style="background-color: var(--nt-warn-bg); color: var(--nt-warn);"
+                    title="Currently being viewed by {{ active_viewers_map.get(t.id) | join(', ') }}">
+                <i data-lucide="eye" class="w-2.5 h-2.5"></i> {{ active_viewers_map.get(t.id)[0] }}
+              </span>
+            {% endif %}
+          </div>
+        </td>
+        <td class="px-1.5 py-2.5 max-w-[118px]" @click.stop>
+          {% if t.device %}
+            <button type="button"
+                    hx-get="/devices/{{ t.device.id }}/drawer"
+                    hx-target="#global-drawer-content"
+                    hx-swap="innerHTML"
+                    @click="$dispatch('open-drawer')"
+                    class="text-left group max-w-full block">
+              <div class="font-medium group-hover:underline text-[11px] flex items-center gap-1 truncate" style="color: var(--nt-accent-text);" title="{{ t.device_name }}">
+                <i data-lucide="monitor" class="w-3 h-3 flex-shrink-0"></i>
+                <span class="truncate">{{ t.device_name }}</span>
+              </div>
+              <div class="font-mono text-[10px] nt-subtle-text truncate" title="{{ t.ip_address }}{% if t.vlan_label %} • {{ t.vlan_label }}{% endif %}">
+                {{ t.ip_address }}
+              </div>
+            </button>
+          {% else %}
+            <div class="text-[11px] font-medium truncate">{{ t.device_name or 'Unlinked' }}</div>
+            <div class="font-mono text-[10px] nt-subtle-text truncate">
+              {{ t.ip_address or '—' }}
+            </div>
+          {% endif %}
+        </td>
+        <td class="px-1.5 py-2.5 whitespace-nowrap" @click.stop>
+          <select name="assigned_to_id"
+                  aria-label="Assign To"
+                  hx-post="/tickets/{{ t.id }}/assign"
+                  hx-trigger="change"
+                  hx-swap="none"
+                  hx-include="#auto-status-val"
+                  class="px-1.5 py-1 text-[11px] font-medium nt-input min-w-[106px] max-w-[132px]"
+                  style="{{ 'border-color: var(--nt-warn-dot);' if not t.assigned_to_id and t.status != 'Resolved' else '' }}">
+            <option value="0" {{ 'selected' if not t.assigned_to_id else '' }}>Unassigned</option>
+            {% if t.assigned_member and not t.assigned_member.is_active %}
+              <option value="{{ t.assigned_member.id }}" selected>{{ t.assigned_member.full_name }} (Inactive)</option>
+            {% endif %}
+            {% for m in active_members %}
+              <option value="{{ m.id }}" {{ 'selected' if t.assigned_to_id == m.id else '' }}>{{ m.full_name }}</option>
+            {% endfor %}
+          </select>
+        </td>
+        <td class="px-1.5 py-2.5 whitespace-nowrap" @click.stop>
+          <div class="inline-flex items-center gap-1">
+            <select name="status"
+                    hx-post="/tickets/{{ t.id }}/status"
+                    hx-trigger="change"
+                    hx-swap="none"
+                    class="px-1.5 py-1 text-[11px] font-medium nt-input min-w-[104px]">
+              {% for st in statuses %}
+                <option value="{{ st }}" {{ 'selected' if t.status == st else '' }}>{{ st }}</option>
+              {% endfor %}
+            </select>
+            <form method="post" action="/tickets/{{ t.id }}/delete" class="inline"
+                  onsubmit="return confirm('Delete ticket {{ t.ticket_code }}?');">
+              <button type="submit" title="Delete ticket" class="p-1 nt-btn-danger">
+                <i data-lucide="trash-2" class="w-3 h-3"></i>
+              </button>
+            </form>
+          </div>
+        </td>
+        <td class="px-2 py-2.5 text-right whitespace-nowrap font-mono text-[10px] nt-subtle-text tabular-nums hidden 2xl:table-cell">
+          {{ t.created_at.strftime('%m-%d %H:%M') if t.created_at else '' }}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="9" class="px-4 py-10 text-center text-xs nt-muted">
+          No tickets match this filter.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

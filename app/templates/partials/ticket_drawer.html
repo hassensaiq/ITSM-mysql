@@ -1,0 +1,423 @@
+<div class="p-5 space-y-5"
+     x-data="{
+       viewerId: (sessionStorage.getItem('nt_viewer_id') || (() => { const id = 'v-' + Math.random().toString(36).slice(2, 10); sessionStorage.setItem('nt_viewer_id', id); return id; })()),
+       hbTimer: null,
+       resolveOnTemplate: false,
+       pingPresence() {
+         const fd = new FormData();
+         fd.append('viewer_id', this.viewerId);
+         fetch('/tickets/{{ ticket.id }}/heartbeat', { method: 'POST', body: fd })
+           .then(r => r.text())
+           .then(html => {
+             if (this.$refs.viewerSlot) {
+               this.$refs.viewerSlot.innerHTML = html;
+               if (window.lucide) lucide.createIcons();
+             }
+           })
+           .catch(() => {});
+       },
+       leavePresence() {
+         if (this.hbTimer) { clearInterval(this.hbTimer); this.hbTimer = null; }
+         const fd = new FormData();
+         fd.append('viewer_id', this.viewerId);
+         if (navigator.sendBeacon) navigator.sendBeacon('/tickets/{{ ticket.id }}/leave', fd);
+       },
+       destroy() {
+         this.leavePresence();
+       },
+       applyTemplate(el) {
+         const text = el.value;
+         if (!text) return;
+         const box = this.$refs.techNotes;
+         if (box) {
+           box.value = box.value.trim() ? (box.value.trim() + '\n' + text) : text;
+           box.focus();
+         }
+         if (this.resolveOnTemplate && this.$refs.statusSelect) {
+           this.$refs.statusSelect.value = 'Resolved';
+         }
+         el.selectedIndex = 0;
+         $dispatch('toast', { message: 'Inserted quick resolution template into Technician Notes.', type: 'info' });
+       }
+     }"
+     x-init="
+       pingPresence();
+       hbTimer = setInterval(() => pingPresence(), 10000);
+       window.addEventListener('close-drawer', () => leavePresence(), { once: true });
+     "
+     @beforeunload.window="leavePresence()">
+  <!-- Ticket Drawer Header -->
+  <div class="flex items-start justify-between gap-4 pb-4 border-b nt-divider">
+    <div class="space-y-1.5 min-w-0">
+      <div x-ref="viewerSlot" id="ticket-collision-slot">
+        {% include "partials/ticket_viewers.html" %}
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="font-mono text-xs font-semibold" style="color: var(--nt-accent-text);">{{ ticket.ticket_code }}</span>
+        <span class="px-2 py-0.5 rounded text-[11px] font-medium"
+              style="{{ 'background-color: var(--nt-err-bg); color: var(--nt-err);' if ticket.priority in ['Critical', 'Urgent'] else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' if ticket.priority == 'High' else 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);' if ticket.priority == 'Medium' else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+          {{ ticket.priority }} Priority
+        </span>
+        <span class="px-2 py-0.5 rounded text-[11px] font-medium"
+              style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if ticket.status == 'Resolved' else 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);' if ticket.status in ['Assigned', 'In Progress'] else 'background-color: var(--nt-err-bg); color: var(--nt-err);' }}">
+          {{ ticket.status }}
+        </span>
+        {% if ticket.assigned_member %}
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold"
+              style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">
+          <i data-lucide="user-check" class="w-3 h-3"></i> {{ ticket.assigned_member.full_name }}
+        </span>
+        {% else %}
+        <span class="px-2 py-0.5 rounded text-[11px] font-medium"
+              style="background-color: var(--nt-warn-bg); color: var(--nt-warn);">
+          Unassigned
+        </span>
+        {% endif %}
+        {% if ticket.sla_status != 'resolved' %}
+        <span class="px-2 py-0.5 rounded text-[11px] font-mono font-semibold"
+              data-sla-due="{{ ticket.sla_due_iso }}"
+              data-sla-total="{{ ticket.sla_target_minutes }}"
+              title="{{ ticket.priority }} SLA Target: {{ ticket.sla_target_label }}"
+              style="{{ 'background-color: var(--nt-err-bg); color: var(--nt-err);' if ticket.sla_status == 'breached' else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' if ticket.sla_status == 'warning' else 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' }}">
+          SLA: {{ ticket.sla_label }}
+        </span>
+        {% else %}
+        <span class="px-2 py-0.5 rounded text-[11px] font-mono font-medium"
+              title="{{ ticket.priority }} SLA Target: {{ ticket.sla_target_label }}"
+              style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
+          SLA: Resolved
+        </span>
+        {% endif %}
+      </div>
+      <h2 class="text-base font-semibold tracking-tight mt-2">{{ ticket.title }}</h2>
+      <div class="mt-1 flex flex-wrap items-center gap-1.5 text-xs nt-muted">
+        <span>{{ ticket.category }}</span>
+        <span>•</span>
+        <span>From: <strong style="color: var(--nt-text);">{{ ticket.requester or 'IT Admin' }}</strong>{% if ticket.department %} ({{ ticket.department }}){% endif %} • {{ ticket.source or 'Admin Console' }}</span>
+        <span>•</span>
+        <span class="font-mono text-[11px]">{{ ticket.created_at.strftime('%Y-%m-%d %H:%M') if ticket.created_at else '' }}</span>
+      </div>
+    </div>
+    <button type="button" @click="$dispatch('close-drawer')" class="p-1.5 nt-btn-secondary">
+      <i data-lucide="x" class="w-4 h-4"></i>
+    </button>
+  </div>
+
+  <!-- Requester & Department Snapshot -->
+  <div class="grid grid-cols-2 sm:grid-cols-3 gap-2 rounded-md border nt-divider p-3 text-xs" style="background-color: var(--nt-subtle);">
+    <div>
+      <div class="text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Requester</div>
+      <div class="font-semibold truncate mt-0.5">{{ ticket.requester or 'IT Admin' }}</div>
+    </div>
+    <div>
+      <div class="text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Department</div>
+      <div class="font-semibold truncate mt-0.5">{{ ticket.department or 'General' }}</div>
+    </div>
+    <div class="col-span-2 sm:col-span-1">
+      <div class="text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">SLA Target</div>
+      <div class="font-mono font-semibold mt-0.5">{{ ticket.priority }} ({{ ticket.sla_target_label }})</div>
+    </div>
+  </div>
+
+  <!-- One-Click Fix Actions (when linked to a device) -->
+  {% if ticket.device %}
+  <div class="space-y-2.5">
+    <div class="flex items-center justify-between">
+      <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">One-Click Device Remediation</h3>
+      <span id="ticket-device-ping">
+        {% if ticket.device.status == 'Online' %}
+          <span class="inline-flex items-center gap-1.5 text-xs font-medium" style="color: var(--nt-ok);">
+            <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-ok-dot);"></span> Online
+          </span>
+        {% else %}
+          <span class="inline-flex items-center gap-1.5 text-xs font-medium" style="color: var(--nt-err);">
+            <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-err-dot);"></span> {{ ticket.device.status }}
+          </span>
+        {% endif %}
+      </span>
+    </div>
+
+    <div class="grid grid-cols-2 gap-2">
+      {% if ticket.device.device_type in ['PC', 'Server'] %}
+        {% set is_relay_live = (relay_online_ips is defined) and (ticket.device.ip_address in relay_online_ips) %}
+        {% set is_tkt_live = (remote_online_ids is defined) and (ticket.device.id in remote_online_ids) %}
+        <a href="/remote/{{ ticket.device.ip_address }}" target="_blank" rel="noopener"
+           class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-primary">
+          {% if is_relay_live %}
+            <span class="w-2 h-2 rounded-full bg-emerald-300 animate-pulse"></span>
+          {% else %}
+            <i data-lucide="monitor-play" class="w-3.5 h-3.5"></i>
+          {% endif %}
+          Live Control
+        </a>
+        <a href="/devices/{{ ticket.device.id }}/remote" target="_blank" rel="noopener"
+           class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+          {% if is_tkt_live %}
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          {% else %}
+            <i data-lucide="screen-share" class="w-3.5 h-3.5"></i>
+          {% endif %}
+          Live Screen (No Kick)
+        </a>
+        {% if is_windows_host and (ticket.device.has_saved_password or (ticket.device.vlan and ticket.device.vlan.has_default_password)) %}
+          <button type="button"
+                  hx-post="/devices/{{ ticket.device.id }}/push-remote-agent"
+                  hx-swap="none"
+                  hx-indicator="#tkt-push-spin"
+                  title="Remotely push & launch Live Screen agent in the logged-in user session"
+                  class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+            <span>Push Live Agent</span>
+            <span id="tkt-push-spin" class="htmx-indicator animate-spin text-[10px]">⟳</span>
+          </button>
+        {% endif %}
+        {% if is_windows_host and (ticket.device.has_saved_password or (ticket.device.vlan and ticket.device.vlan.has_default_password)) %}
+          <button type="button"
+                  hx-post="/devices/{{ ticket.device.id }}/rdp-launch"
+                  hx-swap="none"
+                  class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+            <i data-lucide="monitor" class="w-3.5 h-3.5"></i> RDP into Affected PC
+          </button>
+        {% else %}
+          <a href="/devices/{{ ticket.device.id }}/rdp"
+             @click="$dispatch('toast', { message: 'Downloaded {{ ticket.device.hostname }}.rdp', type: 'success' })"
+             class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+            <i data-lucide="monitor" class="w-3.5 h-3.5"></i> RDP into Affected PC
+          </a>
+        {% endif %}
+      {% else %}
+        <button type="button"
+                hx-get="/devices/{{ ticket.device.id }}/drawer"
+                hx-target="#global-drawer-content"
+                hx-swap="innerHTML"
+                class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-primary">
+          <i data-lucide="cpu" class="w-3.5 h-3.5"></i> Open Device Inspector
+        </button>
+      {% endif %}
+
+      <button type="button"
+              hx-post="/devices/{{ ticket.device.id }}/ping"
+              hx-target="#ticket-device-ping"
+              hx-swap="innerHTML"
+              class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+        <i data-lucide="activity" class="w-3.5 h-3.5"></i> Ping Device
+      </button>
+
+      <button type="button"
+              hx-post="/tickets/{{ ticket.id }}/rescan"
+              hx-target="#global-drawer-content"
+              hx-swap="innerHTML"
+              hx-indicator="#tkt-rescan-spin"
+              class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+        <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+        <span>Re-Scan Specs</span>
+        <span id="tkt-rescan-spin" class="htmx-indicator animate-spin">⟳</span>
+      </button>
+
+      <a href="/tickets/export?q={{ ticket.ticket_code }}"
+         title="Export to Excel (.xlsx)"
+         @click="$dispatch('toast', { message: 'Exporting ticket {{ ticket.ticket_code }} to Excel...', type: 'info' })"
+         class="flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-secondary">
+        <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export Tickets to Excel
+      </a>
+    </div>
+  </div>
+  {% else %}
+  <div class="flex flex-wrap items-center justify-end gap-2">
+    {% if ticket.ip_address %}
+    <a href="/remote/{{ ticket.ip_address }}" target="_blank" rel="noopener"
+       class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+      <i data-lucide="monitor-play" class="w-3.5 h-3.5"></i> Live Control
+    </a>
+    {% endif %}
+    <a href="/tickets/export?q={{ ticket.ticket_code }}"
+       title="Export to Excel (.xlsx)"
+       @click="$dispatch('toast', { message: 'Exporting ticket {{ ticket.ticket_code }} to Excel...', type: 'info' })"
+       class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+      <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export Tickets to Excel
+    </a>
+  </div>
+  {% endif %}
+
+  {% if ticket.manager_instructions %}
+  <div class="rounded-md border p-3.5 space-y-1"
+       style="background-color: var(--nt-accent-soft); border-color: var(--nt-accent);">
+    <div class="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1.5" style="color: var(--nt-accent-text);">
+      <i data-lucide="clipboard-list" class="w-3.5 h-3.5"></i> Manager Dispatch Instruction
+    </div>
+    <p class="text-xs font-medium">{{ ticket.manager_instructions }}</p>
+  </div>
+  {% endif %}
+
+  <!-- Description -->
+  <div class="rounded-md border nt-divider p-3.5 space-y-2" style="background-color: var(--nt-subtle);">
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Issue Description</h3>
+      <a href="/kb?category={{ ticket.category | urlencode }}"
+         class="inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
+         style="color: var(--nt-accent-text);">
+        <i data-lucide="book-open" class="w-3 h-3"></i> Search Knowledge Base
+      </a>
+    </div>
+    <p class="text-xs leading-relaxed">
+      {{ ticket.description or 'No additional description provided.' }}
+    </p>
+    {% if ticket.attachment_filename %}
+    <div class="pt-2 border-t nt-divider space-y-1.5">
+      <div class="text-[11px] font-semibold nt-subtle-text flex items-center gap-1.5">
+        <i data-lucide="paperclip" class="w-3.5 h-3.5"></i> Attached Screenshot / File
+      </div>
+      {% if ticket.attachment_filename.lower().endswith('.pdf') %}
+        <a href="/uploads/{{ ticket.attachment_filename }}" target="_blank" rel="noopener"
+           class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+          <i data-lucide="file-text" class="w-3.5 h-3.5"></i> Open PDF ({{ ticket.attachment_filename }})
+        </a>
+      {% else %}
+        <a href="/uploads/{{ ticket.attachment_filename }}" target="_blank" rel="noopener" class="block">
+          <img src="/uploads/{{ ticket.attachment_filename }}" alt="Ticket screenshot"
+               class="max-h-56 rounded-md border nt-divider object-contain" />
+        </a>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- Attached Device & Hardware Specs Snapshot -->
+  <div class="nt-card p-3.5 space-y-2">
+    <div class="flex items-center justify-between">
+      <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Affected Asset &amp; Hardware Specs</h3>
+      {% if ticket.device %}
+        <button type="button"
+                hx-get="/devices/{{ ticket.device.id }}/drawer"
+                hx-target="#global-drawer-content"
+                hx-swap="innerHTML"
+                class="text-xs font-medium hover:underline" style="color: var(--nt-accent-text);">
+          Inspect Full Specs →
+        </button>
+      {% endif %}
+    </div>
+    <div class="flex flex-wrap items-center gap-2 text-xs">
+      <span class="font-semibold">{{ ticket.device_name or 'Unlinked Asset' }}</span>
+      {% if ticket.ip_address %}
+        <span class="font-mono px-1.5 py-0.5 rounded text-[11px]" style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">{{ ticket.ip_address }}</span>
+      {% endif %}
+      {% if ticket.vlan_label %}<span class="nt-muted">{{ ticket.vlan_label }}</span>{% endif %}
+    </div>
+    {% if ticket.hardware_specs %}
+      <div class="mt-1.5 font-mono text-[11px] leading-relaxed nt-muted rounded p-2.5 border nt-divider" style="background-color: var(--nt-subtle);">
+        {{ ticket.hardware_specs }}
+      </div>
+    {% endif %}
+  </div>
+
+  <!-- Manager Dispatch Controls & Work Log (HTMX) -->
+  <form hx-post="/tickets/{{ ticket.id }}/update"
+        hx-target="#global-drawer-content"
+        hx-swap="innerHTML"
+        class="nt-card p-4 space-y-3">
+    <div class="flex items-center justify-between">
+      <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Manager Dispatch &amp; Ticket Update</h3>
+      {% if ticket.assigned_at %}
+        <span class="text-[10px] font-mono nt-subtle-text">Assigned {{ ticket.assigned_at.strftime('%m-%d %H:%M UTC') }}</span>
+      {% endif %}
+    </div>
+    <div class="grid grid-cols-2 gap-2.5">
+      <div>
+        <label class="block text-[11px] nt-muted mb-1">Assign / Reassign Technician</label>
+        <select name="assigned_to_id" class="w-full px-2.5 py-1.5 text-xs nt-input">
+          <option value="0" {{ 'selected' if not ticket.assigned_to_id else '' }}>Unassigned</option>
+          {% if ticket.assigned_member and not ticket.assigned_member.is_active %}
+            <option value="{{ ticket.assigned_member.id }}" selected>{{ ticket.assigned_member.full_name }} (Inactive)</option>
+          {% endif %}
+          {% for m in active_members %}
+            <option value="{{ m.id }}" {{ 'selected' if ticket.assigned_to_id == m.id else '' }}>
+              {{ m.full_name }} ({{ m.role_specialty }})
+            </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] nt-muted mb-1">Status</label>
+        <select name="status" x-ref="statusSelect" class="w-full px-2.5 py-1.5 text-xs nt-input">
+          {% for st in statuses %}<option value="{{ st }}" {{ 'selected' if ticket.status == st else '' }}>{{ st }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] nt-muted mb-1">Priority</label>
+        <select name="priority" class="w-full px-2.5 py-1.5 text-xs nt-input">
+          {% for pr in priorities %}<option value="{{ pr }}" {{ 'selected' if ticket.priority == pr else '' }}>{{ pr }}</option>{% endfor %}
+        </select>
+      </div>
+      <div>
+        <label class="block text-[11px] nt-muted mb-1">Category</label>
+        <select name="category" class="w-full px-2.5 py-1.5 text-xs nt-input">
+          {% for cat in categories %}<option value="{{ cat }}" {{ 'selected' if ticket.category == cat else '' }}>{{ cat }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div>
+      <label class="block text-[11px] nt-muted mb-1">Internal Manager Instruction Note</label>
+      <input type="text" name="manager_instructions"
+             value="{{ ticket.manager_instructions or '' }}"
+             placeholder="e.g. Check switch port on VLAN 10 first"
+             class="w-full px-3 py-1.5 text-xs nt-input" />
+    </div>
+    <div>
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-1">
+        <label class="text-[11px] nt-muted">Technician Notes</label>
+        {% if resolution_templates is defined and resolution_templates %}
+        <div class="flex items-center gap-2">
+          <label class="inline-flex items-center gap-1 text-[10px] nt-subtle-text cursor-pointer select-none"
+                 title="Also change Status to Resolved when picking a template">
+            <input type="checkbox" x-model="resolveOnTemplate" class="rounded" />
+            <span>Auto-Resolve</span>
+          </label>
+          <select aria-label="Quick Resolution Templates"
+                  @change="applyTemplate($event.target)"
+                  class="px-2 py-0.5 text-[11px] nt-input max-w-[195px]">
+            <option value="">⚡ Quick Resolution Template...</option>
+            {% for tpl in resolution_templates %}
+              <option value="{{ tpl.text }}">{{ tpl.label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+      </div>
+      <textarea name="technician_notes" x-ref="techNotes" rows="3"
+                placeholder="Write troubleshooting steps or pick a Quick Resolution Template above..."
+                class="w-full px-3 py-2 text-xs nt-input">{{ ticket.technician_notes or '' }}</textarea>
+    </div>
+    <div>
+      <label class="block text-[11px] nt-muted mb-1">Add Activity Log Entry (Optional)</label>
+      <input type="text" name="activity_note" placeholder="e.g. Verified link up on Gi1/0/14 after driver reinstall"
+             class="w-full px-3 py-1.5 text-xs nt-input" />
+    </div>
+    <div class="flex justify-end">
+      <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">
+        Save Ticket Update
+      </button>
+    </div>
+  </form>
+
+  <!-- Technician Activity Log Timeline -->
+  <div class="space-y-2.5">
+    <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Technician Activity Log</h3>
+    {% if ticket.activity_entries %}
+      <ol class="relative border-l nt-divider ml-2 space-y-3 pl-4">
+        {% for item in ticket.activity_entries %}
+        <li class="text-xs">
+          <span class="absolute -left-[5px] mt-1 w-2 h-2 rounded-full" style="background-color: var(--nt-accent);"></span>
+          <div class="flex items-center gap-2 text-[11px] nt-subtle-text">
+            <span class="font-semibold" style="color: var(--nt-text);">{{ item.actor }}</span>
+            <span>•</span>
+            <span class="font-mono tabular-nums">{{ item.ts }}</span>
+          </div>
+          <p class="nt-muted mt-0.5">{{ item.action }}</p>
+        </li>
+        {% endfor %}
+      </ol>
+    {% else %}
+      <p class="text-xs nt-subtle-text">No activity recorded yet.</p>
+    {% endif %}
+  </div>
+</div>

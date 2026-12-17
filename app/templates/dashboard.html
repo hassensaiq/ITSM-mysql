@@ -1,0 +1,433 @@
+{% extends "base.html" %}
+{% block title %}Overview — NetTrack{% endblock %}
+
+{% block content %}
+<div x-data="{
+  dashVlanId: '{{ selected_vlan.id if selected_vlan else '' }}',
+  fullAdminSpecs: {{ 'true' if default_full_spec else 'false' }}
+}">
+  <!-- Executive Command Header -->
+  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 mb-5 border-b nt-divider">
+    <div>
+      <h1 class="text-xl font-bold tracking-tight">IT Infrastructure Overview</h1>
+      <p class="text-xs nt-muted mt-0.5">Live multi-VLAN IPAM, password-free OS/Vendor fingerprinting, hardware inventory, and IT service desk.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      {% if duplicate_host_groups and duplicate_host_groups > 0 %}
+      <form method="post" action="/devices/deduplicate" class="inline">
+        <button type="submit"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border font-medium transition hover:opacity-90"
+                style="background-color: var(--nt-warn-bg); color: var(--nt-warn); border-color: var(--nt-border);">
+          <i data-lucide="git-merge" class="w-3.5 h-3.5"></i> Merge {{ duplicate_host_groups }} Duplicate(s)
+        </button>
+      </form>
+      {% endif %}
+      <a href="/topology"
+         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="git-fork" class="w-3.5 h-3.5"></i> Topology Map
+      </a>
+      <a href="/devices?view=table"
+         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="table-2" class="w-3.5 h-3.5"></i> 14-Col Inventory
+      </a>
+      <a href="/devices/export"
+         @click="addToast('Exporting 14-column inventory + VLAN Summary (.xlsx)...', 'info')"
+         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export Excel
+      </a>
+      <a href="/tickets" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+        <i data-lucide="inbox" class="w-3.5 h-3.5"></i> Ticket Queue
+      </a>
+    </div>
+  </div>
+
+  <!-- 4 Executive KPI Cards -->
+  {% set ring_circumference = 138.2 %}
+  {% set ring_offset = (ring_circumference * (1 - (online_pct / 100.0))) | round(1) %}
+  <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 mb-5">
+    <!-- KPI 1: Fleet Reachability -->
+    <div class="nt-card p-4 flex items-center justify-between gap-3">
+      <div>
+        <div class="text-xs font-medium nt-muted">Fleet Reachability</div>
+        <div class="mt-1.5 text-2xl font-bold font-mono tabular-nums">{{ total_devices }}</div>
+        <div class="mt-1.5 flex items-center gap-2 text-xs">
+          <span class="inline-flex items-center gap-1 font-medium" style="color: var(--nt-ok);">
+            <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-ok-dot);"></span> {{ online_devices }} online
+          </span>
+          <span class="nt-subtle-text">•</span>
+          <span class="font-medium" style="color: {{ 'var(--nt-err)' if offline_devices|length > 0 else 'var(--nt-text-3)' }};">{{ offline_devices|length }} offline</span>
+        </div>
+      </div>
+      <div class="relative w-14 h-14 flex-shrink-0">
+        <svg class="w-14 h-14 -rotate-90" viewBox="0 0 54 54">
+          <circle cx="27" cy="27" r="22" fill="none" stroke-width="4.5" style="stroke: var(--nt-hover);" />
+          <circle cx="27" cy="27" r="22" fill="none" stroke-width="4.5" stroke-linecap="round"
+                  stroke-dasharray="{{ ring_circumference }}"
+                  stroke-dashoffset="{{ ring_offset }}"
+                  style="stroke: var(--nt-ok-dot);" />
+        </svg>
+        <div class="absolute inset-0 flex items-center justify-center text-[11px] font-mono font-bold tabular-nums">
+          {{ online_pct | round(0) | int }}%
+        </div>
+      </div>
+    </div>
+
+    <!-- KPI 2: 14-Column Data Coverage -->
+    <a href="/devices?view=table" class="nt-card p-4 flex flex-col justify-between transition hover:opacity-95">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-medium nt-muted">14-Column Data Coverage</span>
+        <span class="text-[11px] font-mono font-semibold" style="color: var(--nt-accent-text);">{{ enriched_pct }}%</span>
+      </div>
+      <div class="mt-1.5 flex items-baseline gap-2">
+        <span class="text-2xl font-bold font-mono tabular-nums">{{ inventoried_count + fingerprinted_only_count }}</span>
+        <span class="text-xs nt-subtle-text">/ {{ total_devices }} enriched</span>
+      </div>
+      <div class="mt-2 w-full rounded-full h-2 overflow-hidden flex" style="background-color: var(--nt-hover);">
+        {% set full_w = ((inventoried_count / total_devices) * 100) | round(1) if total_devices else 0 %}
+        {% set fp_w = ((fingerprinted_only_count / total_devices) * 100) | round(1) if total_devices else 0 %}
+        <div class="h-2" style="width: {{ full_w }}%; background-color: var(--nt-ok-dot);" title="Full Hardware Specs ({{ inventoried_count }})"></div>
+        <div class="h-2" style="width: {{ fp_w }}%; background-color: var(--nt-accent);" title="OS/Vendor Fingerprinted ({{ fingerprinted_only_count }})"></div>
+      </div>
+      <div class="mt-1.5 flex items-center justify-between text-[11px] nt-subtle-text tabular-nums">
+        <span style="color: var(--nt-ok);">{{ inventoried_count }} full specs</span>
+        <span style="color: var(--nt-accent-text);">{{ fingerprinted_only_count }} OS/vendor</span>
+        <span>{{ basic_only_count }} basic</span>
+      </div>
+    </a>
+
+    <!-- KPI 3: Monitored VLANs & IP Utilization -->
+    <div class="nt-card p-4 flex flex-col justify-between">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-medium nt-muted">VLANs &amp; IP Pool</span>
+        <span class="text-xs font-mono nt-subtle-text tabular-nums">{{ overall_used_reserved }} / {{ overall_total_ips }}</span>
+      </div>
+      <div class="mt-1.5 flex items-baseline justify-between">
+        <span class="text-2xl font-bold font-mono tabular-nums">{{ overall_ip_pct }}%</span>
+        <a href="/vlans" class="text-xs font-medium" style="color: var(--nt-accent-text);">{{ total_vlans }} VLANs →</a>
+      </div>
+      <div class="mt-2 w-full rounded-full h-2 overflow-hidden" style="background-color: var(--nt-hover);">
+        <div class="h-2 rounded-full" style="width: {{ [overall_ip_pct, 3] | max if overall_used_reserved > 0 else 0 }}%; background-color: var(--nt-accent);"></div>
+      </div>
+      <div class="mt-1.5 text-[11px] nt-subtle-text">
+        {% if auto_scan_interval and auto_scan_interval != '0' %}
+          Auto-scan every <span class="font-mono font-medium">{{ auto_scan_interval }}m</span> • <a href="/settings" class="hover:underline">Change</a>
+        {% else %}
+          Auto-scan off • <a href="/settings" class="hover:underline">Enable schedule</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- KPI 4: Active Service Desk Tickets -->
+    <div class="nt-card p-4 flex flex-col justify-between">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-medium nt-muted">Active Tickets</span>
+        <i data-lucide="inbox" class="w-4 h-4 nt-subtle-text"></i>
+      </div>
+      <div class="mt-1.5 flex items-baseline justify-between">
+        <span class="text-2xl font-bold font-mono tabular-nums">{{ open_tickets|length }}</span>
+        <a href="/tickets?tab=open" class="text-xs font-medium" style="color: var(--nt-accent-text);">View Queue →</a>
+      </div>
+      <div class="mt-1.5 flex items-center justify-between text-xs">
+        {% if critical_high_count > 0 %}
+          <span class="px-1.5 py-0.5 rounded font-medium text-[11px]" style="background-color: var(--nt-err-bg); color: var(--nt-err);">{{ critical_high_count }} Urgent / High</span>
+        {% else %}
+          <span style="color: var(--nt-ok);">No urgent alerts</span>
+        {% endif %}
+        <a href="/settings" class="text-[11px] nt-subtle-text hover:underline">Deploy Agent →</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- Per-VLAN Fleet Health Strip -->
+  {% if vlan_stats %}
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 mb-5">
+    {% for item in vlan_stats %}
+    <a href="/vlans?vlan_id={{ item.vlan.id }}"
+       class="nt-card p-3.5 block transition hover:opacity-95"
+       style="{{ 'border-color: var(--nt-accent);' if selected_vlan and selected_vlan.id == item.vlan.id else '' }}">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-bold truncate">VLAN {{ item.vlan.vlan_id }}</span>
+        <span class="font-mono text-[10px] px-1.5 py-0.5 rounded nt-muted" style="background-color: var(--nt-subtle);">{{ item.utilization_pct }}%</span>
+      </div>
+      <div class="text-[11px] nt-muted truncate mt-0.5">{{ item.vlan.name }}</div>
+      <div class="font-mono text-[10px] nt-subtle-text mt-0.5">{{ item.vlan.subnet_cidr }}</div>
+      <div class="mt-2 h-1.5 rounded-full overflow-hidden" style="background-color: var(--nt-hover);">
+        <div class="h-1.5 rounded-full" style="width: {{ [item.utilization_pct, 4] | max if (item.used + item.reserved) > 0 else 0 }}%; background-color: var(--nt-accent);"></div>
+      </div>
+      <div class="mt-2 flex items-center justify-between text-[10px] tabular-nums">
+        <span style="color: var(--nt-ok);">{{ item.online_count }} online</span>
+        <span class="nt-subtle-text">{{ item.enriched_count }}/{{ item.device_count }} enriched</span>
+      </div>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <!-- Visual VLAN IP Grid Card -->
+  {% if selected_vlan and dashboard_ipam %}
+  <div class="nt-card p-4 sm:p-5 mb-5">
+    <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 pb-3.5 mb-4 border-b nt-divider">
+      <div>
+        <h2 class="text-sm font-semibold">VLAN IP Allocation Map</h2>
+        <p class="text-xs nt-muted mt-0.5">Select any IP block to inspect hardware specs, launch RDP/SSH, or sweep all subnets together.</p>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <select name="vlan_id"
+                x-model="dashVlanId"
+                hx-get="/dashboard/vlan-grid"
+                hx-target="#dashboard-ip-grid"
+                hx-swap="innerHTML"
+                class="px-2.5 py-1.5 text-xs font-medium nt-input">
+          {% for v in vlans %}
+            <option value="{{ v.id }}" {{ 'selected' if selected_vlan.id == v.id else '' }}>
+              VLAN {{ v.vlan_id }} — {{ v.name }} ({{ v.subnet_cidr }})
+            </option>
+          {% endfor %}
+        </select>
+
+        <!-- Full Admin Spec Extraction Toggle -->
+        <label class="inline-flex items-center gap-2 px-2.5 py-1.5 rounded-md border nt-divider cursor-pointer select-none text-xs whitespace-nowrap" style="background-color: var(--nt-subtle);">
+          <input type="checkbox" x-model="fullAdminSpecs" class="sr-only peer" />
+          <div class="w-8 h-[18px] rounded-full relative transition after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:w-3.5 after:h-3.5 after:rounded-full after:shadow-sm after:transition-all peer-checked:after:translate-x-[14px]"
+               :style="{ backgroundColor: fullAdminSpecs ? 'var(--nt-accent)' : '#CBD5E1' }"></div>
+          <span class="font-medium nt-muted">Full Admin Spec Extraction</span>
+        </label>
+
+        <form :hx-post="'/vlans/' + dashVlanId + '/scan'"
+              hx-target="#dashboard-ip-grid"
+              hx-swap="innerHTML"
+              x-effect="$nextTick(() => { if (window.htmx) htmx.process($el); })"
+              @submit="addToast(fullAdminSpecs ? 'Starting subnet scan + WinRM/WMI/SMB spec extraction...' : 'Starting subnet ping & OS/vendor fingerprint sweep...', 'info')">
+          <input type="hidden" name="async_job" value="1" />
+          <input type="hidden" name="compact" value="1" />
+          <input type="hidden" name="fetch_specs" :value="fullAdminSpecs ? 'on' : ''" />
+          <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+            <i data-lucide="radar" class="w-3.5 h-3.5"></i> Scan Subnet
+          </button>
+        </form>
+
+        <form hx-post="/vlans/scan-all"
+              hx-target="#dashboard-ip-grid"
+              hx-swap="innerHTML"
+              @submit="addToast(fullAdminSpecs ? 'Starting full network scan across all {{ vlans|length }} VLANs (with deep spec extraction)...' : 'Starting network & OS fingerprint scan across all {{ vlans|length }} VLANs...', 'info')">
+          <input type="hidden" name="async_job" value="1" />
+          <input type="hidden" name="compact" value="1" />
+          <input type="hidden" name="selected_vlan_id" :value="dashVlanId" />
+          <input type="hidden" name="fetch_specs" :value="fullAdminSpecs ? 'on' : ''" />
+          <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+            <i data-lucide="globe" class="w-3.5 h-3.5"></i> Scan All VLANs ({{ vlans|length }})
+          </button>
+        </form>
+      </div>
+    </div>
+
+    <div id="dashboard-ip-grid">
+      {% set ipam = dashboard_ipam %}
+      {% set filtered_rows = dashboard_ipam.rows %}
+      {% include "partials/ip_block_map.html" %}
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- Proactive Infrastructure Alerts & Recent Change Audit Trail -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-5">
+    <!-- Proactive Health Alerts -->
+    <div class="nt-card overflow-hidden">
+      <div class="px-4 py-3 border-b nt-divider flex items-center justify-between">
+        <h2 class="text-sm font-semibold flex items-center gap-2">
+          <i data-lucide="bell-ring" class="w-4 h-4" style="color: {{ 'var(--nt-err)' if proactive_alerts else 'var(--nt-ok)' }};"></i>
+          Proactive Health Alerts
+        </h2>
+        <div class="flex items-center gap-2">
+          <form method="post" action="/security/audit-all" class="inline"
+                @submit="addToast('Auditing online devices for Telnet/FTP & SSL certificate expiry...', 'info')">
+            <input type="hidden" name="redirect_to" value="/dashboard" />
+            <button type="submit" class="px-2 py-0.5 text-[11px] nt-btn-secondary">Security &amp; SSL Audit</button>
+          </form>
+          <span class="font-mono text-[11px] px-2 py-0.5 rounded font-semibold tabular-nums"
+                style="{{ 'background-color: var(--nt-err-bg); color: var(--nt-err);' if proactive_alerts else 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' }}">
+            {{ proactive_alerts|length }} active
+          </span>
+        </div>
+      </div>
+      {% if proactive_alerts %}
+        <div class="divide-y nt-divider max-h-64 overflow-y-auto">
+          {% for al in proactive_alerts %}
+          <button type="button"
+                  {% if al.device_id %}
+                    hx-get="/devices/{{ al.device_id }}/drawer"
+                  {% elif al.ticket_id %}
+                    hx-get="/tickets/{{ al.ticket_id }}/drawer"
+                  {% endif %}
+                  hx-target="#global-drawer-content"
+                  hx-swap="innerHTML"
+                  @click="$dispatch('open-drawer')"
+                  class="w-full text-left px-4 py-2.5 flex items-center justify-between gap-3 transition nt-row-hover">
+            <div class="flex items-start gap-2.5 min-w-0">
+              <span class="w-2 h-2 rounded-full mt-1.5 flex-shrink-0"
+                    style="background-color: {{ 'var(--nt-err-dot)' if al.severity == 'critical' else 'var(--nt-warn-dot)' }};"></span>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold truncate">{{ al.title }}</div>
+                <div class="text-[11px] nt-muted truncate">{{ al.detail }}</div>
+              </div>
+            </div>
+            <span class="px-2 py-0.5 rounded text-[10px] font-semibold uppercase flex-shrink-0"
+                  style="{{ 'background-color: var(--nt-err-bg); color: var(--nt-err);' if al.severity == 'critical' else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' }}">
+              {{ al.severity }}
+            </span>
+          </button>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="p-5 flex items-center gap-2.5 text-xs" style="color: var(--nt-ok);">
+          <i data-lucide="shield-check" class="w-4 h-4 flex-shrink-0"></i>
+          <span>No critical outages, low-disk warnings, low-toner alerts, or SLA breaches detected.</span>
+        </div>
+      {% endif %}
+    </div>
+
+    <!-- Live Fleet Change Feed -->
+    <div class="nt-card overflow-hidden">
+      <div class="px-4 py-3 border-b nt-divider flex items-center justify-between">
+        <h2 class="text-sm font-semibold flex items-center gap-2">
+          <i data-lucide="history" class="w-4 h-4 nt-subtle-text"></i>
+          Recent Fleet Change History
+        </h2>
+        <span class="text-[11px] nt-subtle-text">Status • User • Hardware • Toner</span>
+      </div>
+      {% if recent_events %}
+        <div class="divide-y nt-divider max-h-64 overflow-y-auto">
+          {% for ev in recent_events %}
+          <button type="button"
+                  hx-get="/devices/{{ ev.device_id }}/drawer"
+                  hx-target="#global-drawer-content"
+                  hx-swap="innerHTML"
+                  @click="$dispatch('open-drawer')"
+                  class="w-full text-left px-4 py-2.5 flex items-start justify-between gap-3 transition nt-row-hover">
+            <div class="flex items-start gap-2.5 min-w-0">
+              <span class="w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0"
+                    style="background-color: {{ 'var(--nt-err-dot)' if ev.severity == 'critical' else 'var(--nt-warn-dot)' if ev.severity == 'warning' else 'var(--nt-accent)' }};"></span>
+              <div class="min-w-0">
+                <div class="text-xs font-medium truncate">{{ ev.summary }}</div>
+                <div class="text-[10px] nt-subtle-text uppercase tracking-wide mt-0.5">{{ ev.event_type | replace('_', ' ') }}</div>
+              </div>
+            </div>
+            <span class="font-mono text-[10px] nt-subtle-text whitespace-nowrap tabular-nums">
+              {{ ev.created_at.strftime('%m-%d %H:%M') if ev.created_at else '' }}
+            </span>
+          </button>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="p-5 text-xs nt-muted">
+          No hardware, user, or status changes logged yet. Run a VLAN scan or check in an endpoint agent to start recording history.
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Bottom Row: Active Tickets & Unreachable Endpoints -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+    <!-- Active Received Tickets (2 cols) -->
+    <div class="lg:col-span-2 nt-card overflow-hidden">
+      <div class="px-4 py-3 border-b nt-divider flex items-center justify-between">
+        <h2 class="text-sm font-semibold">Recent Active Tickets</h2>
+        <a href="/tickets" class="text-xs font-medium" style="color: var(--nt-accent-text);">All Tickets →</a>
+      </div>
+      {% if open_tickets %}
+        <div class="divide-y nt-divider">
+          {% for t in open_tickets[:6] %}
+          <button type="button"
+                  hx-get="/tickets/{{ t.id }}/drawer"
+                  hx-target="#global-drawer-content"
+                  hx-swap="innerHTML"
+                  @click="$dispatch('open-drawer')"
+                  class="w-full text-left px-4 py-3 flex items-start justify-between gap-3 transition nt-row-hover">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <span class="font-mono text-xs font-semibold" style="color: var(--nt-accent-text);">{{ t.ticket_code }}</span>
+                <span class="text-xs font-semibold truncate">{{ t.title }}</span>
+              </div>
+              <div class="text-xs nt-muted mt-0.5">
+                {{ t.requester or 'IT Admin' }}{% if t.department %} ({{ t.department }}){% endif %}
+                • {{ t.device_name or 'General' }}{% if t.ip_address %} <span class="font-mono">({{ t.ip_address }})</span>{% endif %}
+              </div>
+            </div>
+            <div class="flex items-center gap-2 flex-shrink-0">
+              <span class="px-2 py-0.5 rounded text-[11px] font-medium"
+                    style="{{ 'background-color: var(--nt-err-bg); color: var(--nt-err);' if t.priority in ['Critical', 'Urgent'] else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' if t.priority == 'High' else 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);' if t.priority == 'Medium' else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+                {{ t.priority }}
+              </span>
+              <span class="text-[11px] nt-subtle-text">{{ t.status }}</span>
+            </div>
+          </button>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="p-6 text-xs nt-muted">No active support tickets.</div>
+      {% endif %}
+    </div>
+
+    <!-- Unreachable Endpoints & Quick Agent Banner (1 col) -->
+    <div class="space-y-4">
+      <div class="nt-card overflow-hidden">
+        <div class="px-4 py-3 border-b nt-divider flex items-center justify-between">
+          <h2 class="text-sm font-semibold">Unreachable Devices ({{ offline_devices|length }})</h2>
+          <a href="/devices?status=Offline" class="text-xs font-medium" style="color: var(--nt-accent-text);">Inspect →</a>
+        </div>
+        {% if offline_devices %}
+          <div class="divide-y nt-divider">
+            {% for d in offline_devices[:6] %}
+            <div class="px-4 py-2.5 flex items-center justify-between gap-2">
+              <button type="button"
+                      hx-get="/devices/{{ d.id }}/drawer"
+                      hx-target="#global-drawer-content"
+                      hx-swap="innerHTML"
+                      @click="$dispatch('open-drawer')"
+                      class="text-left min-w-0">
+                <div class="text-xs font-semibold truncate">{{ d.hostname }} <span class="font-normal nt-subtle-text">({{ d.device_type }})</span></div>
+                <div class="font-mono text-[11px] nt-muted">{{ d.ip_address }} • {{ d.vlan.name if d.vlan else 'No VLAN' }}</div>
+              </button>
+              <a href="/tickets?raise_for_device={{ d.id }}" class="px-2.5 py-1 text-xs nt-btn-secondary flex-shrink-0">
+                Ticket
+              </a>
+            </div>
+            {% endfor %}
+          </div>
+          {% if offline_devices|length > 6 %}
+            <div class="px-4 py-2 border-t nt-divider text-center">
+              <a href="/devices?status=Offline" class="text-xs font-medium" style="color: var(--nt-accent-text);">
+                View all {{ offline_devices|length }} offline devices →
+              </a>
+            </div>
+          {% endif %}
+        {% else %}
+          <div class="p-4 text-xs font-medium" style="color: var(--nt-ok);">All tracked endpoints are online.</div>
+        {% endif %}
+      </div>
+
+      <!-- Zero-Password Agent Shortcut Card -->
+      <div class="nt-card p-4" style="border-left: 3px solid var(--nt-ok);">
+        <div class="flex items-center gap-2 text-xs font-semibold">
+          <i data-lucide="cpu" class="w-4 h-4" style="color: var(--nt-ok);"></i>
+          Collect 100% Full PC Specs (Zero Password)
+        </div>
+        <p class="text-[11px] nt-muted mt-1 leading-relaxed">
+          SMB fingerprinting automatically fills OS, Domain &amp; Vendor. For CPU, RAM, Serial &amp; Logged-in User on every PC without needing Domain Admin, deploy the silent self-installing agent via AD GPO or 1-click `.bat`.
+        </p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <a href="/settings/agent-installer?host={{ server_lan_ip }}"
+             @click="addToast('Downloaded Install_NetTrack_Agent.bat!', 'success')"
+             class="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] nt-btn-primary">
+            <i data-lucide="download" class="w-3 h-3"></i> 1-Click .bat Installer
+          </a>
+          <a href="/settings" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] nt-btn-secondary">
+            GPO Setup →
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

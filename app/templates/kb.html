@@ -1,0 +1,133 @@
+{% extends "base.html" %}
+{% block title %}Knowledge Base — NetTrack{% endblock %}
+
+{% block content %}
+<div x-data="{ showAddKb: false, expandedId: {{ articles[0].id if articles else 'null' }} }">
+  <!-- Command Header -->
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 mb-5 border-b nt-divider">
+    <div>
+      <h1 class="text-xl font-bold tracking-tight">IT Knowledge Base &amp; Runbooks</h1>
+      <p class="text-xs nt-muted mt-0.5">Reusable troubleshooting playbooks for printers, network outages, logins, and hardware issues.</p>
+    </div>
+    <button type="button" @click="showAddKb = true"
+            class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs nt-btn-primary self-start">
+      <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Runbook
+    </button>
+  </div>
+
+  <!-- Filter & Search Bar -->
+  <form method="get" action="/kb" class="nt-card p-3 mb-4 flex flex-wrap items-center gap-2">
+    <div class="relative flex-1 min-w-[200px]">
+      <i data-lucide="search" class="w-3.5 h-3.5 nt-subtle-text absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+      <input type="text" name="q" value="{{ q }}" placeholder="Search symptoms, commands, error codes..."
+             class="w-full pl-8 pr-3 py-1.5 text-xs nt-input" />
+    </div>
+    <select name="category" onchange="this.form.submit()" class="px-2.5 py-1.5 text-xs nt-input">
+      <option value="All" {{ 'selected' if selected_category == 'All' else '' }}>All Categories</option>
+      {% for cat in categories %}
+        <option value="{{ cat }}" {{ 'selected' if selected_category == cat else '' }}>{{ cat }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="px-3 py-1.5 text-xs nt-btn-secondary">Filter</button>
+    {% if q or selected_category != 'All' %}
+      <a href="/kb" class="px-2.5 py-1.5 text-xs nt-muted hover:underline">Reset</a>
+    {% endif %}
+  </form>
+
+  <!-- Articles Grid -->
+  {% if articles %}
+  <div class="space-y-3">
+    {% for art in articles %}
+    <div class="nt-card overflow-hidden">
+      <div class="px-4 py-3.5 flex items-start justify-between gap-3 cursor-pointer nt-row-hover transition"
+           @click="expandedId = (expandedId === {{ art.id }} ? null : {{ art.id }})">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="px-2 py-0.5 text-[10px] font-semibold rounded"
+                  style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">
+              {{ art.category }}
+            </span>
+            <h2 class="text-sm font-semibold">{{ art.title }}</h2>
+          </div>
+          {% if art.symptoms %}
+            <p class="text-xs nt-muted mt-1">{{ art.symptoms }}</p>
+          {% endif %}
+        </div>
+        <div class="flex items-center gap-2 flex-shrink-0">
+          <span class="text-[11px] font-mono nt-subtle-text hidden sm:inline">
+            {{ art.updated_at.strftime('%Y-%m-%d') if art.updated_at else '' }}
+          </span>
+          <i data-lucide="chevron-down" class="w-4 h-4 nt-subtle-text transition-transform"
+             :class="expandedId === {{ art.id }} ? 'rotate-180' : ''"></i>
+        </div>
+      </div>
+
+      <div x-show="expandedId === {{ art.id }}" x-cloak class="px-4 pb-4 pt-3 border-t nt-divider space-y-3"
+           style="background-color: var(--nt-subtle);">
+        <div class="text-xs font-mono whitespace-pre-line leading-relaxed p-3.5 rounded-md border nt-divider"
+             style="background-color: var(--nt-surface);">{{ art.solution }}</div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <button type="button"
+                  @click='copyText({{ art.solution | tojson }}, "Copied runbook steps to clipboard!")'
+                  class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Solution Steps
+          </button>
+          <form method="post" action="/kb/{{ art.id }}/delete"
+                onsubmit="return confirm('Delete KB article {{ art.title | replace("'", "") }}?');">
+            <button type="submit" class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs nt-btn-danger">
+              <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="nt-card p-10 text-center space-y-3">
+    <p class="text-xs nt-muted">No Knowledge Base articles match this filter.</p>
+    <button type="button" @click="showAddKb = true" class="px-4 py-2 text-xs nt-btn-primary">
+      Create First Runbook
+    </button>
+  </div>
+  {% endif %}
+
+  <!-- Add Runbook Modal -->
+  <div x-show="showAddKb" x-cloak class="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
+    <div @click.away="showAddKb = false" class="nt-card shadow-xl max-w-lg w-full p-5 max-h-[90vh] overflow-y-auto">
+      <h3 class="text-base font-semibold mb-4">Add IT Knowledge Base Article</h3>
+      <form method="post" action="/kb" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Article Title *</label>
+          <input type="text" name="title" required placeholder="e.g. Reset Stuck Xerox Print Spooler"
+                 class="w-full px-3 py-1.5 text-sm nt-input" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Category *</label>
+          <select name="category" class="w-full px-3 py-1.5 text-sm nt-input">
+            {% for cat in categories %}
+              <option value="{{ cat }}">{{ cat }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Symptoms / Keywords</label>
+          <input type="text" name="symptoms" placeholder="e.g. Print queue stuck, spooler service stopped"
+                 class="w-full px-3 py-1.5 text-sm nt-input" />
+        </div>
+        <div>
+          <label class="block text-xs font-medium nt-muted mb-1">Resolution Steps *</label>
+          <textarea name="solution" rows="6" required
+                    placeholder="1. Open services.msc&#10;2. Restart Print Spooler&#10;3. Clear C:\Windows\System32\spool\PRINTERS"
+                    class="w-full px-3 py-2 text-xs font-mono nt-input"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="showAddKb = false" class="px-3.5 py-1.5 text-xs nt-btn-secondary">Cancel</button>
+          <button type="submit" class="px-3.5 py-1.5 text-xs nt-btn-primary">Save Runbook</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

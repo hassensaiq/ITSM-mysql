@@ -1,0 +1,16 @@
+<div class="mt-3 rounded-md border p-3 font-mono text-xs"
+     style="background-color: #18181B; color: #E4E4E7; border-color: {{ '#166534' if ok else '#991B1B' }};">
+  <div class="flex items-center justify-between text-[11px] pb-2 mb-2 border-b" style="border-color: #27272A;">
+    <span style="color: #A1A1AA;">Protocol: <strong style="color: #F4F4F5;">{{ method }}</strong> • Cmd: <span style="color: #93C5FD;">{{ command }}</span></span>
+    <span class="font-semibold" style="color: {{ '#4ADE80' if ok else '#F87171' }};">{{ 'EXIT 0' if ok else 'FAILED' }}</span>
+  </div>
+  {% if stdout %}
+    <pre class="whitespace-pre-wrap break-words max-h-64 overflow-y-auto" style="color: #E4E4E7;">{{ stdout }}</pre>
+  {% endif %}
+  {% if stderr %}
+    <pre class="whitespace-pre-wrap break-words mt-2 max-h-40 overflow-y-auto" style="color: #F87171;">{{ stderr }}</pre>
+  {% endif %}
+  {% if not stdout and not stderr %}
+    <div style="color: #71717A;" class="italic">(No output returned)</div>
+  {% endif %}
+</div>

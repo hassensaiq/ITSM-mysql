@@ -1,0 +1,336 @@
+{% extends "base.html" %}
+{% block title %}Network Topology &amp; Security Map — ALSAIQ IT Solutions{% endblock %}
+
+{% block content %}
+<div x-data="topologyApp({{ selected_vlan_id if selected_vlan_id else 'null' }})" x-init="loadData()">
+  <!-- Command Header -->
+  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 mb-4 border-b nt-divider">
+    <div>
+      <h1 class="text-xl font-bold tracking-tight flex items-center gap-2">
+        Network Topology &amp; Security Map
+      </h1>
+      <p class="text-xs nt-muted mt-0.5">Live visual hierarchy of your VLANs, Switches, Gateways, Servers, Printers &amp; PCs — click any node to inspect specs, SSL certs, or open Live Screen.</p>
+    </div>
+    <div class="flex flex-wrap items-center gap-2 self-start">
+      <form method="post" action="/security/audit-all" class="inline"
+            @submit="addToast('Running passive LAN security & HTTPS SSL certificate audit across online devices...', 'info')">
+        <input type="hidden" name="redirect_to" value="/topology" />
+        <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+          <i data-lucide="shield-alert" class="w-3.5 h-3.5"></i> Run Security &amp; SSL Audit
+        </button>
+      </form>
+      <a href="/vlans" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="layers" class="w-3.5 h-3.5"></i> VLAN IPAM
+      </a>
+    </div>
+  </div>
+
+  <!-- Live Security & Topology KPI Strip -->
+  <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-4">
+    <div class="nt-card p-3.5">
+      <div class="text-[11px] nt-subtle-text">Mapped Fleet</div>
+      <div class="mt-1 flex items-baseline gap-2">
+        <span class="text-xl font-bold font-mono tabular-nums">{{ stats.total }}</span>
+        <span class="text-[11px] font-medium" style="color: var(--nt-ok);">{{ stats.online }} on</span>
+        <span class="text-[11px] font-medium" style="color: {{ 'var(--nt-err)' if stats.offline else 'var(--nt-text-3)' }};">{{ stats.offline }} off</span>
+      </div>
+    </div>
+    <div class="nt-card p-3.5">
+      <div class="text-[11px] nt-subtle-text">Core Infra Nodes</div>
+      <div class="mt-1 flex items-baseline gap-2">
+        <span class="text-xl font-bold font-mono tabular-nums">{{ stats.infra }}</span>
+        <span class="text-[11px] nt-muted">Switches / Servers / APs</span>
+      </div>
+    </div>
+    <div class="nt-card p-3.5">
+      <div class="text-[11px] nt-subtle-text">Network Printers</div>
+      <div class="mt-1 flex items-baseline gap-2">
+        <span class="text-xl font-bold font-mono tabular-nums">{{ stats.printers }}</span>
+        <span class="text-[11px] nt-muted">SNMP monitored</span>
+      </div>
+    </div>
+    <div class="nt-card p-3.5">
+      <div class="text-[11px] nt-subtle-text">HTTPS / SSL Certs</div>
+      <div class="mt-1 flex items-baseline gap-2">
+        <span class="text-xl font-bold font-mono tabular-nums">{{ stats.ssl_tracked }}</span>
+        {% if stats.ssl_expiring > 0 %}
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold" style="background-color: var(--nt-err-bg); color: var(--nt-err);">{{ stats.ssl_expiring }} expiring</span>
+        {% else %}
+          <span class="text-[11px]" style="color: var(--nt-ok);">All valid</span>
+        {% endif %}
+      </div>
+    </div>
+    <div class="nt-card p-3.5">
+      <div class="text-[11px] nt-subtle-text">Security Risks</div>
+      <div class="mt-1 flex items-baseline gap-2">
+        <span class="text-xl font-bold font-mono tabular-nums" style="color: {{ 'var(--nt-err)' if stats.high_risk > 0 else 'var(--nt-ok)' }};">{{ stats.high_risk }}</span>
+        <span class="text-[11px] nt-muted">Telnet / FTP / Weak TLS</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Interactive Filter & View Toolbar -->
+  <div class="nt-card p-3 mb-4 flex flex-wrap items-center justify-between gap-2.5">
+    <div class="flex flex-wrap items-center gap-2">
+      <select x-model="vlanFilter" class="px-2.5 py-1.5 text-xs nt-input">
+        <option value="">All VLANs ({{ vlans|length }})</option>
+        {% for v in vlans %}
+          <option value="{{ v.id }}">VLAN {{ v.vlan_id }} — {{ v.name }} ({{ v.subnet_cidr }})</option>
+        {% endfor %}
+      </select>
+
+      <div class="inline-flex items-center gap-1 nt-segmented">
+        <button type="button" @click="mode = 'infra'" :class="mode === 'infra' ? 'active font-semibold' : ''"
+                class="px-2.5 py-1 text-xs nt-seg-item">Infra &amp; Printers</button>
+        <button type="button" @click="mode = 'all'" :class="mode === 'all' ? 'active font-semibold' : ''"
+                class="px-2.5 py-1 text-xs nt-seg-item">Full Map (All PCs)</button>
+        <button type="button" @click="mode = 'offline'" :class="mode === 'offline' ? 'active font-semibold' : ''"
+                class="px-2.5 py-1 text-xs nt-seg-item">Offline Only</button>
+        <button type="button" @click="mode = 'risk'" :class="mode === 'risk' ? 'active font-semibold' : ''"
+                class="px-2.5 py-1 text-xs nt-seg-item">Security &amp; SSL</button>
+      </div>
+
+      <div class="relative">
+        <i data-lucide="search" class="w-3.5 h-3.5 nt-subtle-text absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="text" x-model="search" placeholder="Find host, IP, port..."
+               class="pl-8 pr-3 py-1.5 text-xs nt-input w-44" />
+      </div>
+    </div>
+
+    <div class="flex items-center gap-3 text-[11px] nt-muted">
+      <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background-color: var(--nt-ok-dot);"></span> Online</span>
+      <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background-color: var(--nt-err-dot);"></span> Offline</span>
+      <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full" style="background-color: var(--nt-warn-dot);"></span> Risk / SSL</span>
+      <button type="button" @click="loadData()" class="px-2.5 py-1 text-xs nt-btn-secondary">Refresh</button>
+    </div>
+  </div>
+
+  <!-- Interactive ALSAIQ Visual Network Hierarchy Map -->
+  <div class="nt-card p-5 overflow-x-auto"
+       style="background: radial-gradient(circle at top center, rgba(0, 180, 240, 0.08), transparent 60%), var(--nt-surface);">
+    <template x-if="loading">
+      <div class="py-12 text-center text-xs nt-muted">Building live network topology map...</div>
+    </template>
+
+    <template x-if="!loading">
+      <div class="space-y-6">
+        <!-- Tier 0: Core Network Hub -->
+        <div class="flex flex-col items-center">
+          <div class="inline-flex items-center gap-3 px-5 py-3 rounded-xl border-2 shadow-sm"
+               style="background-color: var(--nt-subtle); border-color: var(--nt-cyan);">
+            <span class="w-9 h-9 rounded-lg bg-white p-1 flex items-center justify-center border nt-divider">
+              <img src="/static/brand/logo_mark.png" alt="ALSAIQ" class="w-full h-full object-contain" />
+            </span>
+            <div>
+              <div class="text-sm font-bold flex items-center gap-2">
+                <span>ALSAI<span style="color: var(--nt-cyan);">Q</span> Core Network</span>
+                <span class="w-2 h-2 rounded-full animate-pulse" style="background-color: var(--nt-ok-dot);"></span>
+              </div>
+              <div class="text-[11px] font-mono nt-muted">
+                Ops Controller: <span x-text="coreIp"></span> • <span x-text="filteredVlans().length"></span> VLAN Branch(es)
+              </div>
+            </div>
+          </div>
+          <!-- Vertical Trunk Connector -->
+          <div class="w-0.5 h-6" style="background: linear-gradient(180deg, #00B4F0 0%, #0A5E9E 100%);"></div>
+        </div>
+
+        <!-- Tier 1: VLAN Branches -->
+        <div class="grid grid-cols-1 gap-4" :class="filteredVlans().length > 1 ? 'xl:grid-cols-2' : ''">
+          <template x-for="v in filteredVlans()" :key="v.id">
+            <div class="rounded-xl border p-4 space-y-3.5 transition"
+                 style="background-color: var(--nt-subtle); border-color: var(--nt-border-strong);">
+              <!-- VLAN Hub Header -->
+              <div class="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b nt-divider">
+                <div class="flex items-center gap-2.5">
+                  <span class="w-8 h-8 rounded-lg flex items-center justify-center text-white text-xs font-mono font-bold shadow-xs"
+                        style="background: linear-gradient(135deg, #0A3D6B 0%, #0088CC 100%);"
+                        x-text="'V' + v.vlan_id"></span>
+                  <div>
+                    <div class="text-sm font-bold flex items-center gap-2">
+                      <span x-text="'VLAN ' + v.vlan_id + ' — ' + v.name"></span>
+                      <span class="font-mono text-[11px] font-normal px-1.5 py-0.5 rounded border nt-divider"
+                            style="background-color: var(--nt-surface);" x-text="v.subnet"></span>
+                    </div>
+                    <div class="text-[11px] nt-muted flex flex-wrap items-center gap-2 mt-0.5">
+                      <span x-show="v.gateway">GW: <span class="font-mono" x-text="v.gateway"></span></span>
+                      <span style="color: var(--nt-ok);" x-text="v.online + ' online'"></span>
+                      <span :style="v.offline > 0 ? 'color: var(--nt-err);' : ''" x-text="v.offline + ' offline'"></span>
+                      <template x-if="v.high_risk > 0">
+                        <span class="px-1.5 py-0.2 rounded font-semibold text-[10px]" style="background-color: var(--nt-err-bg); color: var(--nt-err);"
+                              x-text="v.high_risk + ' risk'"></span>
+                      </template>
+                      <template x-if="v.ssl_expiring > 0">
+                        <span class="px-1.5 py-0.2 rounded font-semibold text-[10px]" style="background-color: var(--nt-warn-bg); color: var(--nt-warn);"
+                              x-text="v.ssl_expiring + ' SSL'"></span>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+                <a :href="'/vlans?vlan_id=' + v.id" class="text-[11px] font-medium hover:underline" style="color: var(--nt-accent-text);">
+                  IP Grid →
+                </a>
+              </div>
+
+              <!-- Tier 2: Switches, Routers, Servers, APs & Printers -->
+              <template x-if="infraNodes(v).length > 0">
+                <div>
+                  <div class="text-[10px] font-semibold uppercase tracking-wider nt-subtle-text mb-2">
+                    Infrastructure &amp; Network Printers (<span x-text="infraNodes(v).length"></span>)
+                  </div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <template x-for="n in infraNodes(v)" :key="n.id">
+                      <button type="button" @click="openNode(n.id)"
+                              class="text-left p-2.5 rounded-lg border transition hover:shadow-sm flex items-start justify-between gap-2"
+                              :style="'background-color: var(--nt-surface); border-color: ' + (n.security_risk === 'High' ? 'var(--nt-err)' : n.status === 'Offline' ? 'var(--nt-err)' : (n.ssl_days_left !== null && n.ssl_days_left <= 30) ? 'var(--nt-warn-dot)' : 'var(--nt-border)')">
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full flex-shrink-0"
+                                  :style="'background-color: ' + (n.status === 'Online' ? 'var(--nt-ok-dot)' : 'var(--nt-err-dot)')"></span>
+                            <span class="text-xs font-semibold truncate" x-text="n.hostname"></span>
+                          </div>
+                          <div class="text-[11px] font-mono mt-0.5" style="color: var(--nt-accent-text);" x-text="n.ip"></div>
+                          <div class="text-[10px] nt-subtle-text truncate mt-0.5">
+                            <span x-text="n.type"></span>
+                            <template x-if="n.model || n.vendor">
+                              <span x-text="' • ' + (n.model || n.vendor)"></span>
+                            </template>
+                          </div>
+                          <template x-if="n.switch_port">
+                            <div class="text-[10px] font-mono mt-0.5" style="color: var(--nt-accent-text);"
+                                 x-text="'↳ ' + (n.switch_name || 'SW') + ' ' + n.switch_port"></div>
+                          </template>
+                        </div>
+                        <div class="flex flex-col items-end gap-1 flex-shrink-0">
+                          <template x-if="n.toner_pct !== null">
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold"
+                                  :style="n.toner_pct <= 20 ? 'background-color: var(--nt-err-bg); color: var(--nt-err);' : 'background-color: var(--nt-ok-bg); color: var(--nt-ok);'"
+                                  x-text="'Toner ' + n.toner_pct + '%'"></span>
+                          </template>
+                          <template x-if="n.security_risk === 'High'">
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                                  style="background-color: var(--nt-err-bg); color: var(--nt-err);">High Risk</span>
+                          </template>
+                          <template x-if="n.ssl_days_left !== null && n.ssl_days_left <= 30">
+                            <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold"
+                                  style="background-color: var(--nt-warn-bg); color: var(--nt-warn);"
+                                  x-text="n.ssl_days_left < 0 ? 'SSL Expired' : ('SSL ' + n.ssl_days_left + 'd')"></span>
+                          </template>
+                          <template x-if="n.tls_version && (n.ssl_days_left === null || n.ssl_days_left > 30)">
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-mono nt-subtle-text border nt-divider"
+                                  x-text="n.tls_version"></span>
+                          </template>
+                        </div>
+                      </button>
+                    </template>
+                  </div>
+                </div>
+              </template>
+
+              <!-- Tier 3: Workstations / Endpoints Cluster -->
+              <template x-if="endpointNodes(v).length > 0">
+                <div class="pt-1">
+                  <div class="flex items-center justify-between mb-2">
+                    <span class="text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">
+                      Workstations &amp; Endpoints (<span x-text="endpointNodes(v).length"></span>)
+                    </span>
+                    <button type="button"
+                            x-show="mode === 'infra' && !search.trim()"
+                            @click="expandedVlans[v.id] = !expandedVlans[v.id]"
+                            class="text-[11px] font-medium hover:underline"
+                            style="color: var(--nt-accent-text);"
+                            x-text="expandedVlans[v.id] ? 'Collapse PCs' : 'Expand ' + endpointNodes(v).length + ' PCs'">
+                    </button>
+                  </div>
+
+                  <div x-show="mode !== 'infra' || search.trim().length > 0 || expandedVlans[v.id]"
+                       class="flex flex-wrap gap-1.5">
+                    <template x-for="n in endpointNodes(v)" :key="n.id">
+                      <button type="button" @click="openNode(n.id)"
+                              class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border text-[11px] transition hover:shadow-xs"
+                              :style="'background-color: var(--nt-surface); border-color: ' + (n.security_risk === 'High' ? 'var(--nt-err)' : n.status === 'Offline' ? 'var(--nt-err)' : 'var(--nt-border)')"
+                              :title="n.hostname + ' (' + n.ip + ') — ' + n.status + (n.switch_port ? ' • ' + n.switch_name + ' ' + n.switch_port : '')">
+                        <span class="w-1.5 h-1.5 rounded-full flex-shrink-0"
+                              :style="'background-color: ' + (n.status === 'Online' ? 'var(--nt-ok-dot)' : 'var(--nt-err-dot)')"></span>
+                        <span class="font-medium max-w-[125px] truncate" x-text="n.hostname"></span>
+                        <span class="font-mono text-[10px] nt-subtle-text" x-text="'.' + n.ip.split('.').pop()"></span>
+                        <template x-if="n.remote_live">
+                          <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-ping" title="Live Screen Ready"></span>
+                        </template>
+                        <template x-if="n.security_risk === 'High'">
+                          <span class="text-[9px] font-bold px-1 rounded" style="background-color: var(--nt-err-bg); color: var(--nt-err);">!</span>
+                        </template>
+                      </button>
+                    </template>
+                  </div>
+                </div>
+              </template>
+
+              <template x-if="infraNodes(v).length === 0 && endpointNodes(v).length === 0">
+                <div class="text-xs nt-subtle-text py-3 text-center">No matching nodes in this VLAN for the selected filter.</div>
+              </template>
+            </div>
+          </template>
+        </div>
+      </div>
+    </template>
+  </div>
+</div>
+
+<script>
+  function topologyApp(initialVlanId) {
+    return {
+      loading: true,
+      coreIp: '',
+      vlans: [],
+      vlanFilter: initialVlanId ? String(initialVlanId) : '',
+      mode: 'infra',
+      search: '',
+      expandedVlans: {},
+      async loadData() {
+        this.loading = true;
+        try {
+          const res = await fetch('/api/topology');
+          const data = await res.json();
+          this.coreIp = data.core_ip || '';
+          this.vlans = data.vlans || [];
+        } finally {
+          this.loading = false;
+          this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+        }
+      },
+      filteredVlans() {
+        if (!this.vlanFilter) return this.vlans;
+        return this.vlans.filter(v => String(v.id) === String(this.vlanFilter));
+      },
+      matchesNode(n) {
+        if (this.mode === 'offline' && n.status !== 'Offline') return false;
+        if (this.mode === 'risk') {
+          const hasRisk = (n.security_risk === 'High' || n.security_risk === 'Medium') || (n.ssl_days_left !== null && n.ssl_days_left <= 30);
+          if (!hasRisk) return false;
+        }
+        const q = this.search.trim().toLowerCase();
+        if (q) {
+          const hay = (n.hostname + ' ' + n.ip + ' ' + n.type + ' ' + n.vendor + ' ' + n.model + ' ' + n.switch_name + ' ' + n.switch_port).toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      },
+      infraNodes(v) {
+        const infraTypes = new Set(['Router', 'Switch', 'Server', 'Access Point', 'Printer']);
+        return (v.nodes || []).filter(n => infraTypes.has(n.type) && this.matchesNode(n));
+      },
+      endpointNodes(v) {
+        const infraTypes = new Set(['Router', 'Switch', 'Server', 'Access Point', 'Printer']);
+        return (v.nodes || []).filter(n => !infraTypes.has(n.type) && this.matchesNode(n));
+      },
+      openNode(deviceId) {
+        window.dispatchEvent(new CustomEvent('open-drawer'));
+        if (window.htmx) {
+          htmx.ajax('GET', '/devices/' + deviceId + '/drawer', { target: '#global-drawer-content', swap: 'innerHTML' });
+        }
+      }
+    };
+  }
+</script>
+{% endblock %}

@@ -1,0 +1,18 @@
+services:
+  ipam-ticketing:
+    build: .
+    container_name: nettrack-ipam
+    ports:
+      - "8008:8008"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - DATABASE_URL=sqlite:////app/data/nettrack.db
+      - TZ=UTC
+      # Optional: override LAN IP shown in Copy Client Portal Link / .url shortcut
+      # - NETTRACK_PUBLIC_IP=192.168.10.5
+      # Optional: fixed Fernet key (auto-persisted in /app/data/.fernet.key if omitted)
+      # - NETTRACK_FERNET_KEY=
+    # Note: On Windows Docker Desktop, bridge networking isolates container ARP/ICMP and local mstsc/cmdkey.
+    # For full LAN ARP/ICMP discovery and one-click local mstsc RDP launch, running natively via uvicorn is recommended.
+    restart: unless-stopped

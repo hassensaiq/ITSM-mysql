@@ -1,0 +1,73 @@
+<div class="grid grid-cols-[repeat(auto-fit,minmax(185px,1fr))] gap-2.5">
+  <!-- Unassigned Queue Card -->
+  {% set is_unassigned_active = (tab == 'unassigned') or (selected_assigned_to == 'unassigned') %}
+  <a href="/tickets?tab=unassigned&category={{ selected_category | urlencode }}&department={{ selected_department | urlencode }}&q={{ q | urlencode }}"
+     class="nt-card nt-glass p-3 flex items-center justify-between gap-2 transition hover:shadow-sm"
+     style="{{ 'border-color: var(--nt-warn-dot); box-shadow: 0 0 0 1px var(--nt-warn-dot);' if is_unassigned_active else 'border-left: 3px solid var(--nt-warn-dot);' }}">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-xs font-bold"
+            style="background-color: var(--nt-warn-bg); color: var(--nt-warn);">
+        <i data-lucide="inbox" class="w-4 h-4"></i>
+      </span>
+      <div class="min-w-0">
+        <div class="text-[11px] font-bold truncate">Unassigned Queue</div>
+        <div class="text-[10px] nt-muted truncate">Needs Dispatch</div>
+      </div>
+    </div>
+    <div class="text-right flex-shrink-0">
+      <div class="text-lg font-bold font-mono tabular-nums leading-tight"
+           style="color: {{ 'var(--nt-err)' if unassigned_count > 0 else 'var(--nt-ok)' }};">
+        {{ unassigned_count }}
+      </div>
+      <div class="text-[10px] nt-subtle-text">waiting</div>
+    </div>
+  </a>
+
+  <!-- Active IT Technician Workload Cards -->
+  {% for item in workload_cards %}
+  {% set m = item.member %}
+  {% set is_selected = (selected_assigned_to | string) == (m.id | string) %}
+  {% set target_url = '/tickets?tab=all&assigned_to=' ~ ('All' if is_selected else m.id) ~ '&category=' ~ (selected_category | urlencode) ~ '&department=' ~ (selected_department | urlencode) ~ '&q=' ~ (q | urlencode) %}
+  <a href="{{ target_url }}"
+     title="{{ m.full_name }} ({{ m.role_specialty }}) — {{ item.open_count|default(0) }} open/assigned, {{ item.in_progress_count|default(0) }} in progress"
+     class="nt-card nt-glass p-3 flex items-center justify-between gap-2 transition hover:shadow-sm"
+     style="{{ 'border-color: var(--nt-accent); box-shadow: 0 0 0 1px var(--nt-accent);' if is_selected else '' }}">
+    <div class="flex items-center gap-2 min-w-0">
+      <span class="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 text-[11px] font-bold text-white shadow-xs"
+            style="background: linear-gradient(135deg, #0A3D6B 0%, #0088CC 60%, #00B4F0 100%);">
+        {{ m.initials }}
+      </span>
+      <div class="min-w-0">
+        <div class="text-xs font-bold truncate flex items-center gap-1">
+          <span class="truncate">{{ m.full_name }}</span>
+          {% if is_selected %}
+            <span class="w-1.5 h-1.5 rounded-full flex-shrink-0" style="background-color: var(--nt-accent);"></span>
+          {% endif %}
+        </div>
+        <div class="text-[10px] nt-muted truncate">{{ m.role_specialty }}</div>
+      </div>
+    </div>
+    <div class="text-right flex-shrink-0">
+      <div class="text-lg font-bold font-mono tabular-nums leading-tight"
+           style="color: {{ 'var(--nt-err)' if item.active_count >= 5 else 'var(--nt-warn)' if item.active_count >= 3 else 'var(--nt-accent-text)' }};">
+        {{ item.active_count }}
+      </div>
+      <div class="text-[10px] nt-subtle-text">
+        {% if item.urgent_count > 0 %}
+          <span style="color: var(--nt-err);">{{ item.urgent_count }} high/urgent</span>
+        {% else %}
+          open / active
+        {% endif %}
+      </div>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% if is_htmx is defined and is_htmx and tab_counts is defined %}
+  {% for key in ['all', 'unassigned', 'in_progress', 'critical_high', 'resolved'] %}
+    {% set cnt = tab_counts[key] %}
+    <span id="tab-cnt-{{ key }}" hx-swap-oob="true"
+          class="font-mono text-[11px] tabular-nums {{ 'font-bold' if key == 'unassigned' and cnt > 0 else 'nt-subtle-text' }}"
+          style="{{ 'color: var(--nt-warn);' if key == 'unassigned' and cnt > 0 else '' }}">{{ cnt }}</span>
+  {% endfor %}
+{% endif %}
