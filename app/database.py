@@ -139,6 +139,8 @@ def get_database_size_kb(target_engine: Optional[Engine] = None, db_url: Optiona
 def ensure_schema(target_engine: Optional[Engine] = None):
     """Create tables and safely add new columns using dialect-agnostic SQLAlchemy inspection
     (supports both MySQL/MariaDB and SQLite)."""
+    import app.models  # noqa: F401
+
     eng = target_engine or engine
     Base.metadata.create_all(bind=eng)
 
@@ -179,8 +181,10 @@ def ensure_schema(target_engine: Optional[Engine] = None):
             "warranty_expiry": "VARCHAR(40)",
             "printer_toner_pct": "INTEGER",
             "printer_page_count": "INTEGER",
-            "switch_name": "VARCHAR(120)",
+            "switch_name": "VARCHAR(128)",
             "switch_port": "VARCHAR(80)",
+            "switch_vlan": "VARCHAR(32)",
+            "port_last_seen_at": "DATETIME",
             "ssl_cert_expiry": "VARCHAR(30)",
             "ssl_cert_issuer": "VARCHAR(160)",
             "tls_version": "VARCHAR(30)",
@@ -198,6 +202,7 @@ def ensure_schema(target_engine: Optional[Engine] = None):
             "assigned_to_id": "INTEGER",
             "assigned_at": "DATETIME",
             "manager_instructions": "TEXT",
+            "ip_phone_id": "INTEGER",
         },
         "team_members": {
             "role_specialty": "VARCHAR(100) NOT NULL DEFAULT 'Desktop Support'",
@@ -205,10 +210,14 @@ def ensure_schema(target_engine: Optional[Engine] = None):
             "telegram_chat_id": "VARCHAR(60)",
             "is_active": "BOOLEAN NOT NULL DEFAULT 1",
         },
+        "staff_users": {
+            "role": "VARCHAR(32) NOT NULL DEFAULT 'viewer'",
+        },
     }
 
     insp = inspect(eng)
     preparer = eng.dialect.identifier_preparer
+    is_mysql = eng.dialect.name in ("mysql", "mariadb")
 
     with eng.begin() as conn:
         for table_name, cols in migrations.items():
@@ -222,6 +231,25 @@ def ensure_schema(target_engine: Optional[Engine] = None):
                     conn.execute(
                         text(f"ALTER TABLE {quoted_tbl} ADD COLUMN {quoted_col} {col_type}")
                     )
+        if is_mysql and insp.has_table("staff_users"):
+            try:
+                conn.execute(
+                    text("ALTER TABLE `staff_users` MODIFY COLUMN `role` VARCHAR(32) NOT NULL DEFAULT 'viewer'")
+                )
+            except Exception:
+                pass
+        if is_mysql and insp.has_table("tickets") and insp.has_table("ip_phones"):
+            try:
+                existing_fks = {fk.get("name") for fk in insp.get_foreign_keys("tickets")}
+                if "fk_tickets_ip_phone" not in existing_fks:
+                    conn.execute(
+                        text(
+                            "ALTER TABLE `tickets` ADD CONSTRAINT `fk_tickets_ip_phone` "
+                            "FOREIGN KEY (`ip_phone_id`) REFERENCES `ip_phones`(`id`) ON DELETE SET NULL"
+                        )
+                    )
+            except Exception:
+                pass
 
 
 def get_db():

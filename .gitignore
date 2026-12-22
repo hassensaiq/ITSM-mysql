@@ -20,6 +20,7 @@ data/
 .fernet.key
 *.log
 *.zip
+smoke_audit_export.csv
 
 # Secrets & environment config
 .env

@@ -224,7 +224,7 @@
   </div>
   {% else %}
   <div class="flex flex-wrap items-center justify-end gap-2">
-    {% if ticket.ip_address %}
+    {% if ticket.ip_address and not ticket.ip_phone %}
     <a href="/remote/{{ ticket.ip_address }}" target="_blank" rel="noopener"
        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
       <i data-lucide="monitor-play" class="w-3.5 h-3.5"></i> Live Control
@@ -250,18 +250,47 @@
   {% endif %}
 
   <!-- Description -->
-  <div class="rounded-md border nt-divider p-3.5 space-y-2" style="background-color: var(--nt-subtle);">
+  <div class="rounded-md border nt-divider p-3.5 space-y-2"
+       style="background-color: var(--nt-subtle);"
+       x-data="{
+         aiLoading: false,
+         aiResult: null,
+         runAiSummary() {
+           this.aiLoading = true;
+           fetch('/api/tickets/{{ ticket.id }}/summarize', { method: 'POST' })
+             .then(r => r.json())
+             .then(data => { this.aiResult = data; })
+             .catch(() => { this.aiResult = { enabled: false, message: 'Failed to contact summary endpoint.' }; })
+             .finally(() => { this.aiLoading = false; });
+         }
+       }">
     <div class="flex items-center justify-between gap-2">
       <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Issue Description</h3>
-      <a href="/kb?category={{ ticket.category | urlencode }}"
-         class="inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
-         style="color: var(--nt-accent-text);">
-        <i data-lucide="book-open" class="w-3 h-3"></i> Search Knowledge Base
-      </a>
+      <div class="flex items-center gap-3">
+        {% if current_user_role is not defined or current_user_role in ['admin', 'manager', 'technician'] %}
+        <button type="button" @click="runAiSummary()" :disabled="aiLoading"
+                class="inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
+                style="color: var(--nt-accent-text);">
+          <i data-lucide="sparkles" class="w-3 h-3"></i>
+          <span x-text="aiLoading ? 'Summarizing...' : 'Local AI Summary'"></span>
+        </button>
+        {% endif %}
+        <a href="/kb?category={{ ticket.category | urlencode }}"
+           class="inline-flex items-center gap-1 text-[11px] font-medium hover:underline"
+           style="color: var(--nt-accent-text);">
+          <i data-lucide="book-open" class="w-3 h-3"></i> Search Knowledge Base
+        </a>
+      </div>
     </div>
     <p class="text-xs leading-relaxed">
       {{ ticket.description or 'No additional description provided.' }}
     </p>
+    <template x-if="aiResult">
+      <div class="mt-2 p-2.5 rounded border nt-divider text-[11px] space-y-1" style="background-color: var(--nt-surface);">
+        <div class="font-semibold" style="color: var(--nt-accent-text);" x-text="aiResult.enabled ? ('Local AI (' + (aiResult.model || 'ollama') + ')') : 'Local AI'"></div>
+        <div class="nt-muted whitespace-pre-wrap" x-text="aiResult.summary || aiResult.message"></div>
+      </div>
+    </template>
     {% if ticket.attachment_filename %}
     <div class="pt-2 border-t nt-divider space-y-1.5">
       <div class="text-[11px] font-semibold nt-subtle-text flex items-center gap-1.5">
@@ -309,6 +338,360 @@
       </div>
     {% endif %}
   </div>
+
+  {% if ticket.ip_phone %}
+  <!-- IP Phone Info Card -->
+  <div class="nt-card p-3.5 space-y-3">
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <i data-lucide="phone" class="w-3.5 h-3.5" style="color: var(--nt-accent-text);"></i>
+        <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">IP Phone Info</h3>
+        <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
+              style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if ticket.ip_phone.registration_status == 'online' else 'background-color: var(--nt-err-bg); color: var(--nt-err);' if ticket.ip_phone.registration_status == 'offline' else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' }}">
+          {{ ticket.ip_phone.registration_status }}
+        </span>
+      </div>
+      <a href="/ip-phones?q={{ ticket.ip_phone.extension | urlencode }}"
+         class="text-[11px] font-medium hover:underline" style="color: var(--nt-accent-text);">
+        View in Directory →
+      </a>
+    </div>
+
+    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 rounded-md border nt-divider p-2.5 text-xs" style="background-color: var(--nt-subtle);">
+      <div>
+        <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Extension</div>
+        <div class="font-mono font-bold mt-0.5">Ext {{ ticket.ip_phone.extension }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Display Name</div>
+        <div class="font-semibold mt-0.5 truncate" title="{{ ticket.ip_phone.display_name }}">{{ ticket.ip_phone.display_name }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Model</div>
+        <div class="font-medium mt-0.5 truncate">{{ (ticket.ip_phone.vendor ~ ' ' ~ (ticket.ip_phone.model or '')) | trim if (ticket.ip_phone.vendor or ticket.ip_phone.model) else '—' }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider nt-subtle-text">MAC Address</div>
+        <div class="font-mono font-semibold mt-0.5">{{ ticket.ip_phone.mac_address }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider nt-subtle-text">IP Address</div>
+        <div class="font-mono font-semibold mt-0.5">{{ ticket.ip_phone.ip_address or '—' }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Voice VLAN</div>
+        <div class="font-mono font-semibold mt-0.5">{{ ticket.ip_phone.voice_vlan or '—' }}</div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Switch &amp; Port</div>
+        <div class="font-mono font-semibold mt-0.5 truncate" title="{{ ticket.ip_phone.switch_name or '' }} {{ ticket.ip_phone.switch_port or '' }}">
+          {{ ticket.ip_phone.switch_name or '—' }}{% if ticket.ip_phone.switch_port %} {{ ticket.ip_phone.switch_port }}{% endif %}
+        </div>
+      </div>
+      <div>
+        <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Last Seen</div>
+        <div class="font-mono text-[11px] font-medium mt-0.5">
+          {{ ticket.ip_phone.last_seen_at.strftime('%Y-%m-%d %H:%M') if ticket.ip_phone.last_seen_at else '—' }}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <!-- Collapsible Point-in-Time Diagnostic Snapshot -->
+  <div class="nt-card p-3.5"
+       x-data="{
+         snapOpen: false,
+         snapLoading: true,
+         snapError: false,
+         snapshots: [],
+         get latestSnap() { return this.snapshots.length ? this.snapshots[0] : null; },
+         formatUptime(secs) {
+           if (secs === null || secs === undefined) return '—';
+           const s = Math.max(0, parseInt(secs, 10) || 0);
+           const d = Math.floor(s / 86400);
+           const h = Math.floor((s % 86400) / 3600);
+           const m = Math.floor((s % 3600) / 60);
+           if (d > 0) return d + 'd ' + h + 'h ' + m + 'm';
+           if (h > 0) return h + 'h ' + m + 'm';
+           return m + 'm ' + (s % 60) + 's';
+         },
+         loadSnapshots() {
+           this.snapLoading = true;
+           this.snapError = false;
+           fetch('/api/tickets/{{ ticket.id }}/snapshots')
+             .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+             .then(data => {
+               this.snapshots = Array.isArray(data) ? data : [];
+               if (this.snapshots.length > 0 && !this.snapOpen) this.snapOpen = true;
+             })
+             .catch(() => { this.snapError = true; })
+             .finally(() => {
+               this.snapLoading = false;
+               this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+             });
+         }
+       }"
+       x-init="loadSnapshots()"
+       @refresh-ticket-snapshots.window="loadSnapshots()">
+    <div class="flex items-center justify-between gap-2 cursor-pointer select-none"
+         @click="snapOpen = !snapOpen">
+      <div class="flex items-center gap-2 min-w-0">
+        <i data-lucide="activity" class="w-3.5 h-3.5 flex-shrink-0" style="color: var(--nt-accent-text);"></i>
+        <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Diagnostic Snapshot</h3>
+        <template x-if="latestSnap">
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase"
+                :style="latestSnap.status === 'completed'
+                  ? 'background-color: var(--nt-ok-bg); color: var(--nt-ok);'
+                  : (latestSnap.status === 'pending'
+                    ? 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);'
+                    : (latestSnap.status === 'offline'
+                      ? 'background-color: var(--nt-warn-bg); color: var(--nt-warn);'
+                      : 'background-color: var(--nt-err-bg); color: var(--nt-err);'))"
+                x-text="latestSnap.status"></span>
+        </template>
+        <template x-if="!snapLoading && !latestSnap">
+          <span class="px-1.5 py-0.5 rounded text-[10px] font-medium nt-subtle-text" style="background-color: var(--nt-hover);">None</span>
+        </template>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button type="button"
+                @click.stop="loadSnapshots()"
+                title="Refresh snapshot"
+                class="p-1 rounded hover:opacity-80 nt-subtle-text">
+          <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+        </button>
+        <span class="text-xs nt-subtle-text font-mono" x-text="snapOpen ? '▾' : '▸'"></span>
+      </div>
+    </div>
+
+    <div x-show="snapOpen" x-cloak class="mt-3 pt-3 border-t nt-divider space-y-2.5 text-xs">
+      <template x-if="snapLoading">
+        <div class="nt-muted text-[11px]">Loading diagnostic snapshot...</div>
+      </template>
+      <template x-if="!snapLoading && snapError">
+        <div class="text-[11px]" style="color: var(--nt-err);">Unable to load diagnostic snapshots.</div>
+      </template>
+      <template x-if="!snapLoading && !snapError && !latestSnap">
+        <div class="nt-muted text-[11px]">No diagnostic snapshot captured for this ticket yet.</div>
+      </template>
+      <template x-if="!snapLoading && !snapError && latestSnap">
+        <div class="space-y-2.5">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 rounded-md border nt-divider p-2.5" style="background-color: var(--nt-subtle);">
+            <div>
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">CPU</div>
+              <div class="font-mono font-semibold mt-0.5" x-text="latestSnap.cpu_percent !== null && latestSnap.cpu_percent !== undefined ? latestSnap.cpu_percent + '%' : '—'"></div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">RAM</div>
+              <div class="font-mono font-semibold mt-0.5" x-text="latestSnap.ram_used_pct !== null && latestSnap.ram_used_pct !== undefined ? latestSnap.ram_used_pct + '%' : '—'"></div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Disk Free</div>
+              <div class="font-mono font-semibold mt-0.5" x-text="latestSnap.disk_free_gb !== null && latestSnap.disk_free_gb !== undefined ? latestSnap.disk_free_gb + ' GB' : '—'"></div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Uptime</div>
+              <div class="font-mono font-semibold mt-0.5" x-text="formatUptime(latestSnap.uptime_seconds)"></div>
+            </div>
+            <div class="col-span-2 sm:col-span-1">
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">IP / VLAN</div>
+              <div class="font-mono font-semibold mt-0.5 truncate"
+                   :title="(latestSnap.ip_address || '—') + (latestSnap.vlan_id !== null && latestSnap.vlan_id !== undefined ? ' (VLAN ' + latestSnap.vlan_id + ')' : '')"
+                   x-text="(latestSnap.ip_address || '—') + (latestSnap.vlan_id !== null && latestSnap.vlan_id !== undefined ? ' / V' + latestSnap.vlan_id : '')"></div>
+            </div>
+          </div>
+
+          <template x-if="latestSnap.status === 'offline' && latestSnap.raw_snapshot && latestSnap.raw_snapshot.reason">
+            <div class="text-[11px] nt-muted italic" x-text="latestSnap.raw_snapshot.reason"></div>
+          </template>
+
+          <template x-if="latestSnap.top_processes && latestSnap.top_processes.length">
+            <div class="space-y-1">
+              <div class="text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Top Processes</div>
+              <div class="rounded border nt-divider divide-y nt-divider font-mono text-[11px]" style="background-color: var(--nt-subtle);">
+                <template x-for="(p, idx) in latestSnap.top_processes.slice(0, 5)" :key="idx">
+                  <div class="px-2.5 py-1 flex items-center justify-between gap-2">
+                    <span class="truncate" x-text="(p.name || 'proc') + (p.pid ? ' (' + p.pid + ')' : '')"></span>
+                    <span class="nt-muted whitespace-nowrap"
+                          x-text="(p.cpu_percent !== undefined ? p.cpu_percent + '% CPU' : '') + (p.memory_percent !== undefined ? ' • ' + p.memory_percent + '% RAM' : (p.memory_mb !== undefined ? p.memory_mb + ' MB' : ''))"></span>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+
+          <template x-if="latestSnap.recent_errors && latestSnap.recent_errors.length">
+            <div class="space-y-1">
+              <div class="text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Recent Windows Event Errors</div>
+              <div class="rounded border nt-divider divide-y nt-divider text-[11px]" style="background-color: var(--nt-subtle);">
+                <template x-for="(ev, idx) in latestSnap.recent_errors.slice(0, 5)" :key="idx">
+                  <div class="px-2.5 py-1.5 space-y-0.5">
+                    <div class="flex items-center justify-between gap-2 font-mono text-[10px] nt-subtle-text">
+                      <span x-text="(ev.source || 'EventLog') + (ev.event_id ? ' #' + ev.event_id : '')"></span>
+                      <span x-text="ev.time || ''"></span>
+                    </div>
+                    <div class="nt-muted truncate" :title="ev.message || ''" x-text="ev.message || ''"></div>
+                  </div>
+                </template>
+              </div>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if ticket.device and (current_user_role is not defined or current_user_role in ['admin', 'technician']) %}
+  <!-- Quick Remediation Panel (Admin & Technician only, when device is linked) -->
+  <div class="nt-card p-3.5 space-y-3"
+       x-data="{
+         runs: [],
+         runsLoading: true,
+         runningKey: '',
+         snapBusy: false,
+         expandedRunId: null,
+         loadRuns() {
+           this.runsLoading = true;
+           fetch('/api/tickets/{{ ticket.id }}/remediations')
+             .then(r => r.ok ? r.json() : [])
+             .then(data => { this.runs = Array.isArray(data) ? data : []; })
+             .catch(() => {})
+             .finally(() => {
+               this.runsLoading = false;
+               this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+             });
+         },
+         runPlaybook(key, label, risk) {
+           if (risk === 'medium' && !confirm('Confirm medium-risk remediation: ' + label + '?\nThis may briefly interrupt network connectivity on the target PC.')) {
+             return;
+           }
+           this.runningKey = key;
+           fetch('/api/tickets/{{ ticket.id }}/remediations', {
+             method: 'POST',
+             headers: { 'Content-Type': 'application/json' },
+             body: JSON.stringify({ playbook_key: key })
+           })
+             .then(async r => {
+               const data = await r.json().catch(() => ({}));
+               if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+               return data;
+             })
+             .then(run => {
+               this.loadRuns();
+               const msg = run.status === 'offline'
+                 ? (label + ': agent is offline')
+                 : ('Triggered ' + label + ' (run #' + run.id + ')');
+               $dispatch('toast', { message: msg, type: run.status === 'offline' ? 'warning' : 'success' });
+               if (run.status === 'pending') {
+                 setTimeout(() => this.loadRuns(), 3500);
+               }
+             })
+             .catch(err => {
+               $dispatch('toast', { message: err.message || 'Remediation trigger failed', type: 'error' });
+             })
+             .finally(() => { this.runningKey = ''; });
+         },
+         triggerSnapshotCapture() {
+           this.snapBusy = true;
+           fetch('/api/tickets/{{ ticket.id }}/snapshots/capture', { method: 'POST' })
+             .then(r => r.json())
+             .then(() => {
+               $dispatch('toast', { message: 'Requested live diagnostic snapshot from agent...', type: 'info' });
+               window.dispatchEvent(new CustomEvent('refresh-ticket-snapshots'));
+               setTimeout(() => window.dispatchEvent(new CustomEvent('refresh-ticket-snapshots')), 2500);
+             })
+             .catch(() => {
+               $dispatch('toast', { message: 'Failed to request snapshot.', type: 'error' });
+             })
+             .finally(() => { this.snapBusy = false; });
+         }
+       }"
+       x-init="loadRuns()">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <i data-lucide="zap" class="w-3.5 h-3.5" style="color: var(--nt-accent-text);"></i>
+        <h3 class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Quick Remediation</h3>
+        <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase"
+              style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">Whitelisted</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button type="button"
+                @click="triggerSnapshotCapture()"
+                :disabled="snapBusy"
+                title="Capture a fresh live diagnostic snapshot from the endpoint agent"
+                class="inline-flex items-center gap-1 px-2 py-1 text-[11px] nt-btn-secondary">
+          <i data-lucide="camera" class="w-3 h-3"></i>
+          <span>Refresh Snapshot</span>
+        </button>
+        <button type="button"
+                @click="loadRuns()"
+                title="Refresh remediation history"
+                class="p-1 rounded hover:opacity-80 nt-subtle-text">
+          <i data-lucide="refresh-cw" class="w-3 h-3"></i>
+        </button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+      {% for pb in (remediation_playbooks or []) %}
+      <button type="button"
+              @click='runPlaybook({{ pb.key | tojson }}, {{ pb.label | tojson }}, {{ pb.risk | tojson }})'
+              :disabled="runningKey !== ''"
+              title="{{ pb.description }}"
+              class="flex items-center justify-between gap-2 px-2.5 py-2 text-left text-xs nt-btn-secondary">
+        <span class="font-medium truncate">{{ pb.label }}</span>
+        <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase flex-shrink-0"
+              style="{{ 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' if pb.risk == 'medium' else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+          {{ pb.risk }}
+        </span>
+      </button>
+      {% endfor %}
+    </div>
+
+    <!-- Compact Remediation History -->
+    <div class="pt-2 border-t nt-divider space-y-1.5">
+      <div class="text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Remediation History</div>
+      <template x-if="runsLoading">
+        <div class="text-[11px] nt-muted">Loading remediation history...</div>
+      </template>
+      <template x-if="!runsLoading && runs.length === 0">
+        <div class="text-[11px] nt-muted">No playbooks run on this ticket yet.</div>
+      </template>
+      <template x-if="!runsLoading && runs.length > 0">
+        <div class="rounded border nt-divider divide-y nt-divider text-[11px]" style="background-color: var(--nt-subtle);">
+          <template x-for="r in runs" :key="r.id">
+            <div class="px-2.5 py-2 space-y-1">
+              <div class="flex flex-wrap items-center justify-between gap-2 cursor-pointer"
+                   @click="expandedRunId = (expandedRunId === r.id ? null : r.id)">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="font-mono font-semibold truncate" x-text="r.playbook_key"></span>
+                  <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold uppercase"
+                        :style="r.status === 'success'
+                          ? 'background-color: var(--nt-ok-bg); color: var(--nt-ok);'
+                          : (r.status === 'pending' || r.status === 'running'
+                            ? 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);'
+                            : (r.status === 'offline'
+                              ? 'background-color: var(--nt-warn-bg); color: var(--nt-warn);'
+                              : 'background-color: var(--nt-err-bg); color: var(--nt-err);'))"
+                        x-text="r.status"></span>
+                </div>
+                <div class="flex items-center gap-2 font-mono text-[10px] nt-subtle-text">
+                  <span x-text="r.requested_by_username"></span>
+                  <span>•</span>
+                  <span x-text="r.created_at ? r.created_at.slice(0, 19).replace('T', ' ') : ''"></span>
+                  <span x-text="expandedRunId === r.id ? '▾' : '▸'"></span>
+                </div>
+              </div>
+              <div x-show="expandedRunId === r.id" x-cloak class="pt-1 border-t nt-divider font-mono text-[10px] nt-muted whitespace-pre-wrap break-words"
+                   x-text="r.output_summary || ('Exit code: ' + (r.exit_code !== null && r.exit_code !== undefined ? r.exit_code : '—'))"></div>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </div>
+  {% endif %}
 
   <!-- Manager Dispatch Controls & Work Log (HTMX) -->
   <form hx-post="/tickets/{{ ticket.id }}/update"

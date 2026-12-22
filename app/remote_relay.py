@@ -381,5 +381,14 @@ class RemoteRelayManager:
     def online_ips(self) -> Set[str]:
         return set(self._agents.keys())
 
+    async def send_command_to_agent(self, ip_address: str, message: Dict[str, Any]) -> bool:
+        """Send an arbitrary JSON command to a connected IP-keyed agent."""
+        ip = self._norm_ip(ip_address)
+        async with self._lock:
+            agent = self._agents.get(ip)
+        if agent is None:
+            return False
+        return await self._send_to_agent(agent, message)
+
 
 relay = RemoteRelayManager()

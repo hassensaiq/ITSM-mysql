@@ -18,10 +18,15 @@ import io
 import json
 import logging
 import os
+from pathlib import Path
 import platform
 import socket
+import subprocess
 import sys
+import tempfile
 import time
+import urllib.error
+import urllib.request
 import uuid
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -182,6 +187,302 @@ def collect_inventory(local_ip: str) -> Dict[str, Any]:
     }
 
 
+def _read_windows_event_errors_sync() -> List[Dict[str, Any]]:
+    """Read the last 5 Critical/Error Windows Event Log entries (strictly read-only)."""
+    if platform.system() != "Windows":
+        return []
+    ps_cmd = (
+        "$ev = Get-WinEvent -FilterHashtable @{LogName=@('System','Application'); Level=@(1,2)} "
+        "-MaxEvents 5 -ErrorAction SilentlyContinue | "
+        "Select-Object @{N='time';E={$_.TimeCreated.ToString('o')}},"
+        "@{N='level';E={$_.LevelDisplayName}},"
+        "@{N='source';E={$_.ProviderName}},"
+        "@{N='event_id';E={$_.Id}},"
+        "@{N='message';E={($_.Message -split \"`r?`n\")[0]}}; "
+        "if ($ev) { $ev | ConvertTo-Json -Compress } else { '[]' }"
+    )
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        res = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps_cmd],
+            capture_output=True,
+            text=True,
+            timeout=8,
+            creationflags=creation_flags,
+            check=False,
+        )
+        raw = (res.stdout or "").strip()
+        if not raw:
+            return []
+        parsed = json.loads(raw)
+        if isinstance(parsed, dict):
+            parsed = [parsed]
+        if not isinstance(parsed, list):
+            return []
+        out: List[Dict[str, Any]] = []
+        for item in parsed[:5]:
+            if isinstance(item, dict):
+                out.append(
+                    {
+                        "time": str(item.get("time") or ""),
+                        "level": str(item.get("level") or "Error"),
+                        "source": str(item.get("source") or ""),
+                        "event_id": item.get("event_id"),
+                        "message": str(item.get("message") or "")[:300],
+                    }
+                )
+        return out
+    except Exception:
+        return []
+
+
+def collect_diagnostic_snapshot(local_ip: str) -> Dict[str, Any]:
+    """Collect a strictly read-only point-in-time system diagnostic snapshot."""
+    # Prime per-process CPU counters before measuring system CPU over 0.5s
+    primed = []
+    for proc in psutil.process_iter(["pid", "name", "memory_percent"]):
+        try:
+            proc.cpu_percent(interval=None)
+            primed.append(proc)
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+
+    cpu_pct = round(float(psutil.cpu_percent(interval=0.5)), 1)
+    ram_pct = round(float(psutil.virtual_memory().percent), 1)
+
+    free_disk_bytes = 0
+    for part in psutil.disk_partitions(all=False):
+        if "cdrom" in (part.opts or "").lower() or not part.fstype:
+            continue
+        try:
+            usage = psutil.disk_usage(part.mountpoint)
+            if usage.total > 0:
+                free_disk_bytes += usage.free
+        except OSError:
+            continue
+    disk_free_gb = round(free_disk_bytes / (1024 ** 3), 2)
+    uptime_seconds = max(0, int(time.time() - psutil.boot_time()))
+
+    proc_rows: List[Dict[str, Any]] = []
+    for proc in primed:
+        try:
+            p_cpu = round(float(proc.cpu_percent(interval=None) or 0.0), 1)
+            p_mem = round(float(proc.info.get("memory_percent") or 0.0), 1)
+            proc_rows.append(
+                {
+                    "pid": proc.info.get("pid"),
+                    "name": proc.info.get("name") or "unknown",
+                    "cpu_percent": p_cpu,
+                    "memory_percent": p_mem,
+                }
+            )
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess):
+            continue
+    proc_rows.sort(key=lambda r: (r["cpu_percent"], r["memory_percent"]), reverse=True)
+    top_processes = proc_rows[:5]
+
+    recent_errors = _read_windows_event_errors_sync()
+
+    return {
+        "captured_by": "agent_auto",
+        "status": "completed",
+        "cpu_percent": cpu_pct,
+        "ram_used_pct": ram_pct,
+        "disk_free_gb": disk_free_gb,
+        "uptime_seconds": uptime_seconds,
+        "ip_address": local_ip,
+        "top_processes": top_processes,
+        "recent_errors": recent_errors,
+        "extra": {
+            "hostname": socket.gethostname(),
+            "os": f"{platform.system()} {platform.release()}".strip(),
+        },
+    }
+
+
+def _run_static_cmd(args: List[str], timeout_sec: float = 30.0) -> Tuple[int, str]:
+    """Execute a static, shell=False command list with strict timeout."""
+    creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    res = subprocess.run(
+        args,
+        capture_output=True,
+        text=True,
+        timeout=max(1.0, timeout_sec),
+        shell=False,
+        creationflags=creation_flags,
+        check=False,
+    )
+    out = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+    return int(res.returncode), out[:1800]
+
+
+def _playbook_restart_print_spooler() -> Tuple[str, str, int]:
+    if platform.system() != "Windows":
+        return "failed", "Print Spooler remediation is only supported on Windows endpoints.", 1
+    t0 = time.monotonic()
+    rc1, out1 = _run_static_cmd(["net", "stop", "Spooler"], timeout_sec=15.0)
+    rem = max(5.0, 30.0 - (time.monotonic() - t0))
+    rc2, out2 = _run_static_cmd(["net", "start", "Spooler"], timeout_sec=rem)
+    combined = "\n".join(p for p in [out1, out2] if p).strip()
+    if rc2 == 0:
+        return "success", combined or "Print Spooler service restarted successfully.", 0
+    return "failed", combined or f"net start Spooler exited with code {rc2} (stop={rc1}).", rc2
+
+
+def _playbook_flush_dns() -> Tuple[str, str, int]:
+    if platform.system() != "Windows":
+        return "failed", "ipconfig /flushdns is only supported on Windows endpoints.", 1
+    rc, out = _run_static_cmd(["ipconfig", "/flushdns"], timeout_sec=30.0)
+    return ("success" if rc == 0 else "failed"), (out or f"ipconfig /flushdns exited with code {rc}."), rc
+
+
+def _playbook_renew_ip() -> Tuple[str, str, int]:
+    if platform.system() != "Windows":
+        return "failed", "ipconfig /release & /renew are only supported on Windows endpoints.", 1
+    t0 = time.monotonic()
+    rc1, out1 = _run_static_cmd(["ipconfig", "/release"], timeout_sec=15.0)
+    rem = max(5.0, 30.0 - (time.monotonic() - t0))
+    rc2, out2 = _run_static_cmd(["ipconfig", "/renew"], timeout_sec=rem)
+    combined = "\n".join(p for p in [out1, out2] if p).strip()
+    if rc2 == 0:
+        return "success", combined or "DHCP lease renewed successfully.", 0
+    return "failed", combined or f"ipconfig /renew exited with code {rc2} (release={rc1}).", rc2
+
+
+def _playbook_clear_temp_cache() -> Tuple[str, str, int]:
+    temp_root = Path(tempfile.gettempdir()).resolve()
+    if not temp_root.is_dir():
+        return "failed", "Temporary directory not found.", 1
+    cutoff = time.time() - 86400.0
+    removed_files = 0
+    freed_bytes = 0
+    skipped = 0
+    for entry in temp_root.iterdir():
+        try:
+            resolved = entry.resolve()
+            if not resolved.is_relative_to(temp_root):
+                continue
+            if resolved.is_file() and not resolved.is_symlink():
+                st = resolved.stat()
+                if st.st_mtime < cutoff:
+                    resolved.unlink()
+                    removed_files += 1
+                    freed_bytes += st.st_size
+        except OSError:
+            skipped += 1
+    freed_mb = freed_bytes / (1024.0 * 1024.0)
+    return (
+        "success",
+        f"Removed {removed_files} stale temp file(s) ({freed_mb:.2f} MB freed); skipped {skipped} locked item(s).",
+        0,
+    )
+
+
+def _playbook_restart_windows_update() -> Tuple[str, str, int]:
+    if platform.system() != "Windows":
+        return "failed", "Windows Update remediation is only supported on Windows endpoints.", 1
+    t0 = time.monotonic()
+    outputs: List[str] = []
+    for args in (["net", "stop", "wuauserv"], ["net", "stop", "bits"]):
+        rem = max(3.0, 30.0 - (time.monotonic() - t0))
+        _rc, out = _run_static_cmd(args, timeout_sec=min(8.0, rem))
+        if out:
+            outputs.append(out)
+    rem_bits = max(3.0, 30.0 - (time.monotonic() - t0))
+    rc_bits, out_bits = _run_static_cmd(["net", "start", "bits"], timeout_sec=min(8.0, rem_bits))
+    if out_bits:
+        outputs.append(out_bits)
+    rem_wu = max(3.0, 30.0 - (time.monotonic() - t0))
+    rc_wu, out_wu = _run_static_cmd(["net", "start", "wuauserv"], timeout_sec=min(10.0, rem_wu))
+    if out_wu:
+        outputs.append(out_wu)
+    combined = "\n".join(outputs).strip()
+    if rc_wu == 0:
+        return "success", combined or "Restarted Windows Update (wuauserv) and BITS services.", 0
+    return "failed", combined or f"net start wuauserv exited with code {rc_wu} (bits={rc_bits}).", rc_wu
+
+
+def _playbook_clear_browser_cache() -> Tuple[str, str, int]:
+    if platform.system() != "Windows":
+        return "failed", "Edge/Chrome cache cleanup is only supported on Windows endpoints.", 1
+    local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+    if not local_app_data:
+        return "failed", "LOCALAPPDATA environment variable is not set.", 1
+    base = Path(local_app_data).resolve()
+    cache_dirs = [
+        base / "Microsoft" / "Edge" / "User Data" / "Default" / "Cache",
+        base / "Microsoft" / "Edge" / "User Data" / "Default" / "Code Cache",
+        base / "Google" / "Chrome" / "User Data" / "Default" / "Cache",
+        base / "Google" / "Chrome" / "User Data" / "Default" / "Code Cache",
+    ]
+    removed = 0
+    freed = 0
+    skipped = 0
+    for cdir in cache_dirs:
+        try:
+            cdir_res = cdir.resolve()
+            if not cdir_res.is_relative_to(base) or not cdir_res.is_dir():
+                continue
+            for item in cdir_res.rglob("*"):
+                try:
+                    resolved = item.resolve()
+                    if not resolved.is_relative_to(cdir_res):
+                        continue
+                    if resolved.is_file() and not resolved.is_symlink():
+                        sz = resolved.stat().st_size
+                        resolved.unlink()
+                        removed += 1
+                        freed += sz
+                except OSError:
+                    skipped += 1
+        except OSError:
+            continue
+    freed_mb = freed / (1024.0 * 1024.0)
+    return (
+        "success",
+        f"Cleared {removed} Edge/Chrome cache file(s) ({freed_mb:.2f} MB freed); skipped {skipped} locked item(s).",
+        0,
+    )
+
+
+WHITELISTED_PLAYBOOK_HANDLERS = {
+    "restart_print_spooler": _playbook_restart_print_spooler,
+    "flush_dns": _playbook_flush_dns,
+    "renew_ip": _playbook_renew_ip,
+    "clear_temp_cache": _playbook_clear_temp_cache,
+    "restart_windows_update": _playbook_restart_windows_update,
+    "clear_browser_cache": _playbook_clear_browser_cache,
+}
+
+
+def execute_whitelisted_playbook(run_id: int, playbook_key: str) -> Dict[str, Any]:
+    """Execute a strictly whitelisted local remediation playbook with 30s timeout."""
+    key = (playbook_key or "").strip()
+    handler = WHITELISTED_PLAYBOOK_HANDLERS.get(key)
+    t0 = time.monotonic()
+    if handler is None:
+        return {
+            "run_id": run_id,
+            "status": "failed",
+            "output_summary": "Unknown or disallowed playbook",
+            "exit_code": 1,
+            "duration_ms": int((time.monotonic() - t0) * 1000),
+        }
+    try:
+        status, summary, exit_code = handler()
+    except subprocess.TimeoutExpired:
+        status, summary, exit_code = "timeout", f"Playbook '{key}' timed out after 30 seconds.", -1
+    except Exception as exc:
+        status, summary, exit_code = "failed", f"Playbook '{key}' error: {exc}", 1
+    return {
+        "run_id": run_id,
+        "status": status,
+        "output_summary": (summary or "")[:2000],
+        "exit_code": exit_code,
+        "duration_ms": max(1, int((time.monotonic() - t0) * 1000)),
+    }
+
+
 def _map_key(raw_key: str) -> Optional[str]:
     k = (raw_key or "").strip()
     if not k:
@@ -216,11 +517,46 @@ class RemoteSupportAgent:
         self.quality: int = max(20, min(95, default_quality))
         self.scale: float = max(0.35, min(1.0, default_scale))
         self.monitor_index: int = max(1, monitor_index)
+        self.agent_token: str = os.getenv("NETTRACK_AGENT_TOKEN", "").strip()
         self._mon_bounds: Tuple[int, int, int, int] = (0, 0, 1920, 1080)
 
     @property
     def ws_url(self) -> str:
         return f"ws://{self.server_host}:{self.server_port}/ws/agent/{self.local_ip}"
+
+    def snapshot_url(self, ticket_id: int) -> str:
+        return f"http://{self.server_host}:{self.server_port}/api/tickets/{ticket_id}/snapshots"
+
+    def remediation_result_url(self, run_id: int) -> str:
+        return f"http://{self.server_host}:{self.server_port}/api/remediations/{run_id}/result"
+
+    def _post_json_sync(self, url: str, payload: Dict[str, Any]) -> None:
+        body = json.dumps(payload).encode("utf-8")
+        headers = {"Content-Type": "application/json; charset=utf-8"}
+        if self.agent_token:
+            headers["X-Agent-Token"] = self.agent_token
+        req = urllib.request.Request(url, data=body, method="POST", headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            resp.read()
+
+    def _post_snapshot_sync(self, ticket_id: int, snapshot: Dict[str, Any]) -> None:
+        self._post_json_sync(self.snapshot_url(ticket_id), snapshot)
+
+    async def _capture_and_post_snapshot(self, ticket_id: int) -> None:
+        try:
+            snap = await asyncio.to_thread(collect_diagnostic_snapshot, self.local_ip)
+            await asyncio.to_thread(self._post_snapshot_sync, ticket_id, snap)
+            logger.info("Posted diagnostic snapshot for ticket_id=%s", ticket_id)
+        except Exception as exc:
+            logger.warning("Failed to capture/post snapshot for ticket_id=%s: %s", ticket_id, exc)
+
+    async def _run_and_post_playbook(self, run_id: int, playbook_key: str) -> None:
+        try:
+            result = await asyncio.to_thread(execute_whitelisted_playbook, run_id, playbook_key)
+            await asyncio.to_thread(self._post_json_sync, self.remediation_result_url(run_id), result)
+            logger.info("Posted remediation result run_id=%s status=%s", run_id, result.get("status"))
+        except Exception as exc:
+            logger.warning("Failed to execute/post remediation run_id=%s: %s", run_id, exc)
 
     def _capture_jpeg_frame(self, sct: mss.mss) -> bytes:
         monitors = sct.monitors
@@ -327,6 +663,21 @@ class RemoteSupportAgent:
                 self.scale = max(0.35, min(1.0, float(event["scale"])))
         elif etype == "ping":
             await ws.send(json.dumps({"type": "pong"}))
+        elif etype == "CAPTURE_SNAPSHOT":
+            raw_tid = event.get("ticket_id")
+            try:
+                tid = int(raw_tid)
+            except (TypeError, ValueError):
+                return
+            asyncio.create_task(self._capture_and_post_snapshot(tid))
+        elif etype == "RUN_PLAYBOOK":
+            raw_rid = event.get("run_id")
+            pkey = str(event.get("playbook_key") or "").strip()
+            try:
+                rid = int(raw_rid)
+            except (TypeError, ValueError):
+                return
+            asyncio.create_task(self._run_and_post_playbook(rid, pkey))
         elif etype in (
             "mouse_move",
             "mouse_click",

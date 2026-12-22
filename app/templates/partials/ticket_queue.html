@@ -103,6 +103,14 @@
                 {{ t.ip_address }}
               </div>
             </button>
+          {% elif t.ip_phone %}
+            <div class="font-medium text-[11px] flex items-center gap-1 truncate" style="color: var(--nt-accent-text);" title="Ext {{ t.ip_phone.extension }} — {{ t.ip_phone.display_name }}">
+              <i data-lucide="phone" class="w-3 h-3 flex-shrink-0"></i>
+              <span class="truncate">Ext {{ t.ip_phone.extension }} — {{ t.ip_phone.display_name }}</span>
+            </div>
+            <div class="font-mono text-[10px] nt-subtle-text truncate">
+              {{ t.ip_address or t.ip_phone.ip_address or '—' }}{% if t.ip_phone.voice_vlan %} • V{{ t.ip_phone.voice_vlan }}{% endif %}
+            </div>
           {% else %}
             <div class="text-[11px] font-medium truncate">{{ t.device_name or 'Unlinked' }}</div>
             <div class="font-mono text-[10px] nt-subtle-text truncate">

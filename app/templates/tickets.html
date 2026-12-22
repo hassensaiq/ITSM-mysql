@@ -3,24 +3,35 @@
 
 {% block content %}
 <div data-prefill-id="{{ prefill_device.id if prefill_device else '' }}"
-     data-prefill-name="{{ prefill_device.hostname if prefill_device else '' }}"
-     data-prefill-ip="{{ prefill_device.ip_address if prefill_device else '' }}"
-     data-prefill-vlan="{{ ('VLAN ' ~ prefill_device.vlan.vlan_id ~ ' - ' ~ prefill_device.vlan.name) if prefill_device and prefill_device.vlan else '' }}"
-     data-prefill-specs="{{ prefill_device.hardware_summary if prefill_device else '' }}"
+     data-prefill-phone-id="{{ prefill_phone.id if prefill_phone else '' }}"
+     data-prefill-name="{{ prefill_device.hostname if prefill_device else (('Ext ' ~ prefill_phone.extension ~ ' — ' ~ prefill_phone.display_name) if prefill_phone else '') }}"
+     data-prefill-ip="{{ prefill_device.ip_address if prefill_device else ((prefill_phone.ip_address or '') if prefill_phone else '') }}"
+     data-prefill-vlan="{{ ('VLAN ' ~ prefill_device.vlan.vlan_id ~ ' - ' ~ prefill_device.vlan.name) if prefill_device and prefill_device.vlan else (('Voice VLAN ' ~ prefill_phone.voice_vlan) if prefill_phone and prefill_phone.voice_vlan else '') }}"
+     data-prefill-specs="{{ prefill_device.hardware_summary if prefill_device else (prefill_phone.summary_line if prefill_phone else '') }}"
      x-data="{
-  showNew: {{ 'true' if prefill_device else 'false' }},
+  showNew: {{ 'true' if (prefill_device or prefill_phone) else 'false' }},
   showTeamModal: false,
   editingMember: null,
   autoStatusOnAssign: true,
   selectedIds: [],
   selectedDeviceId: '',
+  selectedPhoneId: '',
   deviceName: '',
   ipAddress: '',
   vlanLabel: '',
   hardwareSpecs: '',
   syncDevice(el) {
     const opt = el.options[el.selectedIndex];
+    if (el.value) this.selectedPhoneId = '';
     this.deviceName = opt.dataset.hostname || '';
+    this.ipAddress = opt.dataset.ip || '';
+    this.vlanLabel = opt.dataset.vlan || '';
+    this.hardwareSpecs = opt.dataset.specs || '';
+  },
+  syncPhone(el) {
+    const opt = el.options[el.selectedIndex];
+    if (el.value) this.selectedDeviceId = '';
+    this.deviceName = opt.dataset.label || '';
     this.ipAddress = opt.dataset.ip || '';
     this.vlanLabel = opt.dataset.vlan || '';
     this.hardwareSpecs = opt.dataset.specs || '';
@@ -57,6 +68,7 @@
 }"
      x-init="
   selectedDeviceId = $el.dataset.prefillId || '';
+  selectedPhoneId = $el.dataset.prefillPhoneId || '';
   deviceName = $el.dataset.prefillName || '';
   ipAddress = $el.dataset.prefillIp || '';
   vlanLabel = $el.dataset.prefillVlan || '';
@@ -357,21 +369,42 @@
     <div @click.away="showNew = false" class="nt-card shadow-xl max-w-lg w-full p-5 max-h-[92vh] overflow-y-auto">
       <h3 class="text-base font-semibold mb-4">Raise Support Ticket</h3>
       <form method="post" action="/tickets" class="space-y-3">
-        <div>
-          <label class="block text-xs font-medium nt-muted mb-1">Linked Device</label>
-          <select name="device_id" x-model="selectedDeviceId" @change="syncDevice($event.target)" class="w-full px-3 py-1.5 text-sm nt-input">
-            <option value="" data-hostname="" data-ip="" data-vlan="" data-specs="">-- Optional: Select a device --</option>
-            {% for d in devices %}
-              <option value="{{ d.id }}"
-                      data-hostname="{{ d.hostname }}"
-                      data-ip="{{ d.ip_address }}"
-                      data-vlan="{{ ('VLAN ' ~ d.vlan.vlan_id ~ ' - ' ~ d.vlan.name) if d.vlan else '' }}"
-                      data-specs="{{ d.hardware_summary }}"
-                      {{ 'selected' if prefill_device and prefill_device.id == d.id else '' }}>
-                {{ d.hostname }} ({{ d.ip_address }}) {{ ('— VLAN ' ~ d.vlan.vlan_id) if d.vlan else '' }}
-              </option>
-            {% endfor %}
-          </select>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Linked Device (PC / Server)</label>
+            <select name="device_id" x-model="selectedDeviceId" @change="syncDevice($event.target)" class="w-full px-2.5 py-1.5 text-xs nt-input">
+              <option value="" data-hostname="" data-ip="" data-vlan="" data-specs="">-- Optional: Select a device --</option>
+              {% for d in devices %}
+                <option value="{{ d.id }}"
+                        data-hostname="{{ d.hostname }}"
+                        data-ip="{{ d.ip_address }}"
+                        data-vlan="{{ ('VLAN ' ~ d.vlan.vlan_id ~ ' - ' ~ d.vlan.name) if d.vlan else '' }}"
+                        data-specs="{{ d.hardware_summary }}"
+                        {{ 'selected' if prefill_device and prefill_device.id == d.id else '' }}>
+                  {{ d.hostname }} ({{ d.ip_address }}) {{ ('— VLAN ' ~ d.vlan.vlan_id) if d.vlan else '' }}
+                </option>
+              {% endfor %}
+            </select>
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium nt-muted mb-1">Linked IP Phone (VoIP)</label>
+            <select name="ip_phone_id" x-model="selectedPhoneId" @change="syncPhone($event.target)" class="w-full px-2.5 py-1.5 text-xs nt-input">
+              <option value="" data-label="" data-ip="" data-vlan="" data-specs="">-- Optional: Select an IP phone --</option>
+              {% if ip_phones is defined %}
+                {% for p in ip_phones %}
+                  <option value="{{ p.id }}"
+                          data-label="Ext {{ p.extension }} — {{ p.display_name }}"
+                          data-ip="{{ p.ip_address or '' }}"
+                          data-vlan="{{ ('Voice VLAN ' ~ p.voice_vlan) if p.voice_vlan else '' }}"
+                          data-specs="{{ p.summary_line }}"
+                          {{ 'selected' if prefill_phone and prefill_phone.id == p.id else '' }}>
+                    Ext {{ p.extension }} — {{ p.display_name }}{% if p.ip_address %} ({{ p.ip_address }}){% endif %}
+                  </option>
+                {% endfor %}
+              {% endif %}
+            </select>
+          </div>
         </div>
 
         <div class="grid grid-cols-3 gap-2">
@@ -422,7 +455,7 @@
           <div>
             <label class="block text-xs font-medium nt-muted mb-1">Category *</label>
             <select name="category" class="w-full px-2.5 py-1.5 text-xs nt-input">
-              {% for cat in categories %}<option value="{{ cat }}">{{ cat }}</option>{% endfor %}
+              {% for cat in categories %}<option value="{{ cat }}" {{ 'selected' if (prefill_phone and cat == 'No Dial Tone') else '' }}>{{ cat }}</option>{% endfor %}
             </select>
           </div>
           <div>

@@ -1,0 +1,4 @@
+cd D:\ITSM-mysql
+copy .env.example .env
+# Edit .env with your real MySQL credentials, and copy your existing data\.fernet.key into D:\ITSM-mysql\data\.fernet.key
+python scripts\migrate_sqlite_to_mysql.py --sqlite "D:\tracking system\data\nettrack.db"

@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}403 Forbidden — ALSAIQ IT Solutions{% endblock %}
+
+{% block content %}
+<div class="max-w-lg mx-auto mt-10 nt-card p-6 text-center space-y-3">
+  <div class="w-11 h-11 mx-auto rounded-full flex items-center justify-center"
+       style="background-color: var(--nt-err-bg); color: var(--nt-err);">
+    <i data-lucide="shield-alert" class="w-5 h-5"></i>
+  </div>
+  <h1 class="text-lg font-bold tracking-tight">403 Forbidden</h1>
+  <p class="text-xs nt-muted leading-relaxed">
+    {{ detail or "You do not have permission to access this section." }}
+  </p>
+  <div class="pt-2">
+    <a href="{{ '/submit-ticket' if current_user_role == 'viewer' else '/dashboard' }}"
+       class="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs nt-btn-primary">
+      <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+      Return
+    </a>
+  </div>
+</div>
+{% endblock %}

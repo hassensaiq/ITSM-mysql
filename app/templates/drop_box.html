@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Private One-Way Drop Box — ALSAIQ IT Solutions</title>
+  <link rel="icon" type="image/png" href="/static/brand/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    :root {
+      --db-bg: #0B1120;
+      --db-glass: rgba(15, 23, 42, 0.78);
+      --db-glass-soft: rgba(15, 23, 42, 0.56);
+      --db-border: rgba(56, 189, 248, 0.18);
+      --db-border-strong: rgba(56, 189, 248, 0.36);
+    }
+    body {
+      background-color: var(--db-bg);
+      background-image:
+        radial-gradient(ellipse at 18% 0%, rgba(14, 165, 233, 0.16), transparent 54%),
+        radial-gradient(ellipse at 85% 100%, rgba(6, 182, 212, 0.12), transparent 52%);
+      color: #F1F5F9;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    }
+    .glass-card {
+      background: var(--db-glass);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--db-border);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.52);
+    }
+    .glass-input {
+      background: rgba(11, 17, 32, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #F8FAFC;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .glass-input:focus {
+      outline: none;
+      border-color: #38BDF8;
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+    }
+    .drop-zone {
+      background: rgba(11, 17, 32, 0.55);
+      border: 1.5px dashed rgba(56, 189, 248, 0.36);
+      transition: border-color 0.15s, background-color 0.15s, transform 0.12s;
+    }
+    .drop-zone.drag-active {
+      border-color: #22D3EE;
+      background: rgba(14, 165, 233, 0.12);
+      transform: scale(1.005);
+    }
+    .btn-send {
+      background: linear-gradient(135deg, #0284C7 0%, #06B6D4 100%);
+      color: #FFFFFF;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(6, 182, 212, 0.25);
+      transition: filter 0.14s, opacity 0.14s;
+    }
+    .btn-send:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+    .btn-send:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+  </style>
+</head>
+<body class="min-h-full antialiased flex flex-col">
+  <header class="w-full px-4 sm:px-6 py-4 border-b border-sky-400/15 bg-slate-950/60 backdrop-blur-md">
+    <div class="max-w-xl mx-auto flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="w-10 h-10 rounded-xl bg-white p-1 flex items-center justify-center shadow-sm flex-shrink-0">
+          <img src="/static/brand/logo_mark.png" alt="ALSAIQ IT Solutions" class="w-full h-full object-contain" />
+        </span>
+        <div>
+          <div class="text-sm font-bold tracking-tight text-white">ALSAIQ IT Solutions</div>
+          <div class="text-xs text-slate-400">Private One-Way Drop Box</div>
+        </div>
+      </div>
+
+      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-400/25">
+        <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
+        One-Way Encrypted Drop
+      </span>
+    </div>
+  </header>
+
+  <main class="flex-1 px-4 sm:px-6 py-8 flex items-center justify-center">
+    <div class="w-full max-w-xl space-y-4">
+
+      <!-- Sender Detection Strip (No server files or directory listings exposed) -->
+      <div class="glass-card rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2 h-2 rounded-full bg-cyan-400 flex-shrink-0"></span>
+          <span class="text-slate-400">Sender IP:</span>
+          <span class="font-mono font-semibold text-sky-300">{{ sender_ip }}</span>
+          {% if sender_hostname %}
+            <span class="text-slate-600">•</span>
+            <span class="font-mono text-slate-200 truncate">{{ sender_hostname }}</span>
+          {% endif %}
+        </div>
+        <span class="text-[11px] text-slate-400">Auto-sorted for IT Server</span>
+      </div>
+
+      <!-- Upload Card -->
+      <div class="glass-card rounded-2xl p-6 sm:p-7 space-y-5">
+        <div class="border-b border-slate-800 pb-4">
+          <h1 class="text-lg font-bold tracking-tight text-white flex items-center gap-2">
+            <i data-lucide="upload-cloud" class="w-5 h-5 text-cyan-400"></i>
+            Send Files to IT Server
+          </h1>
+          <p class="text-xs text-slate-400 mt-1">
+            Files dropped here go directly to the IT Server PC. For privacy, no one on the network can view or download submitted files.
+          </p>
+        </div>
+
+        <!-- Confirmation Panel (Shown after successful send) -->
+        <div id="success-panel" class="hidden rounded-xl p-5 text-center space-y-3 bg-emerald-500/10 border border-emerald-400/30">
+          <div class="w-11 h-11 mx-auto rounded-full bg-emerald-500/20 text-emerald-300 flex items-center justify-center">
+            <i data-lucide="check" class="w-6 h-6"></i>
+          </div>
+          <div>
+            <h2 class="text-base font-bold text-emerald-300">Sent successfully</h2>
+            <p id="success-detail" class="text-xs text-slate-300 mt-1"></p>
+          </div>
+          <button type="button" id="send-more-btn"
+                  class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium bg-slate-800/80 hover:bg-slate-700 text-slate-100 border border-slate-600/50 cursor-pointer">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+            Send More Files
+          </button>
+        </div>
+
+        <!-- Error Banner -->
+        <div id="error-banner" class="hidden rounded-xl px-3.5 py-2.5 text-xs font-medium bg-rose-500/15 text-rose-300 border border-rose-500/35"></div>
+
+        <!-- Upload Form -->
+        <form id="drop-form" class="space-y-4">
+          <div>
+            <label for="sender_name" class="block text-xs font-medium text-slate-300 mb-1.5">
+              Your Name / PC Name <span class="text-slate-500">(Optional)</span>
+            </label>
+            <input id="sender_name"
+                   type="text"
+                   name="sender_name"
+                   maxlength="60"
+                   placeholder="e.g. Sarah - Reception or ACC-4"
+                   class="w-full px-3.5 py-2.5 rounded-xl text-sm glass-input" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1.5">Files to Send</label>
+            <div id="drop-zone" class="drop-zone rounded-xl p-7 text-center cursor-pointer">
+              <input id="file-input" type="file" name="files" multiple class="hidden" />
+              <div class="w-11 h-11 mx-auto mb-2.5 rounded-full bg-sky-500/15 text-sky-300 flex items-center justify-center border border-sky-400/25">
+                <i data-lucide="file-up" class="w-5 h-5"></i>
+              </div>
+              <div class="text-sm font-medium text-slate-100">
+                Drag &amp; drop files here, or <span class="text-cyan-400 underline">browse</span>
+              </div>
+              <div class="text-[11px] text-slate-400 mt-1">
+                Supports multiple files (logs, screenshots, backups, documents — up to 250 MB each)
+              </div>
+            </div>
+          </div>
+
+          <!-- Selected Files Queue (Local to current browser session only) -->
+          <div id="queued-files-wrap" class="hidden space-y-1.5">
+            <div class="flex items-center justify-between text-[11px] text-slate-400">
+              <span id="queued-count-label">0 files selected</span>
+              <button type="button" id="clear-queue-btn" class="text-slate-400 hover:text-rose-300 cursor-pointer">Clear all</button>
+            </div>
+            <ul id="queued-files-list" class="max-h-40 overflow-y-auto space-y-1.5"></ul>
+          </div>
+
+          <!-- Real-Time Upload Progress Bar -->
+          <div id="progress-wrap" class="hidden space-y-1.5">
+            <div class="flex items-center justify-between text-xs">
+              <span id="progress-status" class="text-slate-300 font-medium">Uploading...</span>
+              <span id="progress-pct" class="font-mono text-cyan-300 font-semibold tabular-nums">0%</span>
+            </div>
+            <div class="w-full h-2 rounded-full bg-slate-800/90 overflow-hidden border border-slate-700/60">
+              <div id="progress-bar"
+                   class="h-full rounded-full transition-all duration-150"
+                   style="width: 0%; background: linear-gradient(90deg, #0284C7 0%, #22D3EE 100%);"></div>
+            </div>
+          </div>
+
+          <button id="submit-btn" type="submit" disabled
+                  class="w-full py-2.5 px-4 rounded-xl text-sm btn-send flex items-center justify-center gap-2 cursor-pointer">
+            <i data-lucide="send" class="w-4 h-4"></i>
+            <span id="submit-btn-text">Send Files Securely</span>
+          </button>
+        </form>
+      </div>
+
+      <p class="text-center text-[11px] text-slate-500">
+        Private One-Way Transfer • Files are readable only on the Server PC console
+      </p>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      const form = document.getElementById('drop-form');
+      const dropZone = document.getElementById('drop-zone');
+      const fileInput = document.getElementById('file-input');
+      const senderInput = document.getElementById('sender_name');
+      const queuedWrap = document.getElementById('queued-files-wrap');
+      const queuedList = document.getElementById('queued-files-list');
+      const queuedCountLabel = document.getElementById('queued-count-label');
+      const clearQueueBtn = document.getElementById('clear-queue-btn');
+      const progressWrap = document.getElementById('progress-wrap');
+      const progressBar = document.getElementById('progress-bar');
+      const progressPct = document.getElementById('progress-pct');
+      const progressStatus = document.getElementById('progress-status');
+      const submitBtn = document.getElementById('submit-btn');
+      const submitBtnText = document.getElementById('submit-btn-text');
+      const errorBanner = document.getElementById('error-banner');
+      const successPanel = document.getElementById('success-panel');
+      const successDetail = document.getElementById('success-detail');
+      const sendMoreBtn = document.getElementById('send-more-btn');
+
+      let selectedFiles = [];
+
+      function formatSize(bytes) {
+        if (bytes < 1024) return bytes + ' B';
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+        return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+      }
+
+      function hideError() {
+        errorBanner.classList.add('hidden');
+        errorBanner.textContent = '';
+      }
+
+      function showError(msg) {
+        errorBanner.textContent = msg;
+        errorBanner.classList.remove('hidden');
+      }
+
+      function renderQueue() {
+        queuedList.innerHTML = '';
+        if (selectedFiles.length === 0) {
+          queuedWrap.classList.add('hidden');
+          submitBtn.disabled = true;
+          return;
+        }
+        queuedWrap.classList.remove('hidden');
+        submitBtn.disabled = false;
+        const totalSize = selectedFiles.reduce((acc, f) => acc + f.size, 0);
+        queuedCountLabel.textContent = `${selectedFiles.length} file${selectedFiles.length > 1 ? 's' : ''} ready (${formatSize(totalSize)})`;
+
+        selectedFiles.forEach((f, idx) => {
+          const li = document.createElement('li');
+          li.className = 'flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-slate-900/75 border border-slate-700/60 text-xs';
+
+          const left = document.createElement('div');
+          left.className = 'flex items-center gap-2 min-w-0';
+          const nameEl = document.createElement('span');
+          nameEl.className = 'truncate text-slate-200 font-medium';
+          nameEl.textContent = f.name;
+          const sizeEl = document.createElement('span');
+          sizeEl.className = 'font-mono text-[11px] text-slate-400 flex-shrink-0';
+          sizeEl.textContent = formatSize(f.size);
+          left.appendChild(nameEl);
+          left.appendChild(sizeEl);
+
+          const removeBtn = document.createElement('button');
+          removeBtn.type = 'button';
+          removeBtn.className = 'text-slate-400 hover:text-rose-300 px-1.5 py-0.5 rounded cursor-pointer flex-shrink-0';
+          removeBtn.textContent = '×';
+          removeBtn.title = 'Remove';
+          removeBtn.addEventListener('click', () => {
+            selectedFiles.splice(idx, 1);
+            renderQueue();
+          });
+
+          li.appendChild(left);
+          li.appendChild(removeBtn);
+          queuedList.appendChild(li);
+        });
+      }
+
+      function addFiles(fileList) {
+        hideError();
+        successPanel.classList.add('hidden');
+        for (const f of Array.from(fileList || [])) {
+          const dup = selectedFiles.some((x) => x.name === f.name && x.size === f.size && x.lastModified === f.lastModified);
+          if (!dup) selectedFiles.push(f);
+        }
+        renderQueue();
+      }
+
+      dropZone.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', () => {
+        addFiles(fileInput.files);
+        fileInput.value = '';
+      });
+
+      ['dragenter', 'dragover'].forEach((ev) => {
+        dropZone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropZone.classList.add('drag-active');
+        });
+      });
+
+      ['dragleave', 'drop'].forEach((ev) => {
+        dropZone.addEventListener(ev, (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          dropZone.classList.remove('drag-active');
+        });
+      });
+
+      dropZone.addEventListener('drop', (e) => {
+        if (e.dataTransfer && e.dataTransfer.files) {
+          addFiles(e.dataTransfer.files);
+        }
+      });
+
+      clearQueueBtn.addEventListener('click', () => {
+        selectedFiles = [];
+        renderQueue();
+      });
+
+      sendMoreBtn.addEventListener('click', () => {
+        successPanel.classList.add('hidden');
+        form.classList.remove('hidden');
+        selectedFiles = [];
+        renderQueue();
+      });
+
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        hideError();
+        if (selectedFiles.length === 0) {
+          showError('Please choose at least one file to send.');
+          return;
+        }
+
+        const fd = new FormData();
+        fd.append('sender_name', (senderInput.value || '').trim());
+        selectedFiles.forEach((f) => fd.append('files', f, f.name));
+
+        progressWrap.classList.remove('hidden');
+        progressBar.style.width = '0%';
+        progressPct.textContent = '0%';
+        progressStatus.textContent = 'Uploading securely...';
+        submitBtn.disabled = true;
+        submitBtnText.textContent = 'Sending...';
+
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/drop/upload', true);
+
+        xhr.upload.onprogress = (evt) => {
+          if (evt.lengthComputable && evt.total > 0) {
+            const pct = Math.min(100, Math.round((evt.loaded / evt.total) * 100));
+            progressBar.style.width = pct + '%';
+            progressPct.textContent = pct + '%';
+            if (pct === 100) {
+              progressStatus.textContent = 'Finalizing on Server PC...';
+            }
+          }
+        };
+
+        xhr.onload = () => {
+          submitBtnText.textContent = 'Send Files Securely';
+          progressWrap.classList.add('hidden');
+          let data = {};
+          try {
+            data = JSON.parse(xhr.responseText || '{}');
+          } catch (_) {}
+
+          if (xhr.status >= 200 && xhr.status < 300 && data.ok) {
+            const count = data.count || selectedFiles.length;
+            successDetail.textContent = `${count} file${count > 1 ? 's' : ''} delivered privately to the Server PC.`;
+            successPanel.classList.remove('hidden');
+            form.classList.add('hidden');
+            selectedFiles = [];
+            renderQueue();
+          } else {
+            submitBtn.disabled = false;
+            showError(data.detail || 'Upload failed. Please try again.');
+          }
+        };
+
+        xhr.onerror = () => {
+          submitBtn.disabled = false;
+          submitBtnText.textContent = 'Send Files Securely';
+          progressWrap.classList.add('hidden');
+          showError('Network error while uploading to the Server PC.');
+        };
+
+        xhr.send(fd);
+      });
+
+      document.addEventListener('DOMContentLoaded', () => {
+        if (window.lucide) lucide.createIcons();
+      });
+    })();
+  </script>
+</body>
+</html>

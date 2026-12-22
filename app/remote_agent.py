@@ -14,12 +14,14 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import List, Optional, Tuple
 
 
 def build_remote_agent_ps1(server_host: str, port: int, agent_token: str) -> str:
     ws_base = f"ws://{server_host}:{port}/ws/remote/agent"
+    api_base = f"http://{server_host}:{port}"
     checkin_url = f"http://{server_host}:{port}/api/agent/checkin"
     script_url = f"http://{server_host}:{port}/settings/remote-agent-script?host={server_host}"
 
@@ -27,10 +29,11 @@ def build_remote_agent_ps1(server_host: str, port: int, agent_token: str) -> str
     # compiles it cleanly on every Windows 10/11/Server machine without extra runtimes.
     return f'''# NetTrack Native Live Remote Screen + Inventory Agent (Zero VNC / Zero Third-Party Apps)
 # Deploy via AD GPO Logon Script or run with -Install for silent persistent auto-start.
-param([switch]$Install)
+param([switch]$Install, [switch]$ForceRestart)
 $ErrorActionPreference = 'SilentlyContinue'
 
 $WsBaseUrl  = '{ws_base}'
+$ApiBaseUrl = '{api_base}'
 $CheckinUrl = '{checkin_url}'
 $AgentToken = '{agent_token}'
 $ScriptUrl  = '{script_url}'
@@ -48,7 +51,7 @@ if ($Install) {{
     $trig = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\\$env:USERNAME"
     $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Days 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 2)
     Register-ScheduledTask -TaskName 'NetTrack Live Remote Agent' -Action $act -Trigger $trig -Settings $set -Force | Out-Null
-    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',$destPath)
+    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',$destPath,'-ForceRestart')
     exit 0
 }}
 
@@ -107,7 +110,15 @@ try {{
     Invoke-RestMethod -Uri $CheckinUrl -Method Post -ContentType 'application/json; charset=utf-8' -Body $payload -TimeoutSec 8 | Out-Null
 }} catch {{}}
 
-# Step 2: Single-instance Mutex so duplicate agents do not pile up
+# Step 2: Single-instance Mutex (cleanly replace older agent if ForceRestart / flag is set)
+$flagPath = if ($PSScriptRoot) {{ Join-Path $PSScriptRoot 'restart_pending.flag' }} else {{ '' }}
+if ($ForceRestart -or ($flagPath -and (Test-Path $flagPath))) {{
+    if ($flagPath -and (Test-Path $flagPath)) {{ Remove-Item -LiteralPath $flagPath -Force -ErrorAction SilentlyContinue }}
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue |
+        Where-Object {{ $_.ProcessId -ne $PID -and $_.CommandLine -like '*NetTrack_Remote_Agent.ps1*' }} |
+        ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}
+    Start-Sleep -Milliseconds 300
+}}
 $createdNew = $false
 $mutexName = "Local\\NetTrackRemoteAgent_" + $env:USERNAME
 $script:AgentMutex = New-Object System.Threading.Mutex($true, $mutexName, [ref]$createdNew)
@@ -132,6 +143,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Net;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -220,6 +232,34 @@ public static class NetTrackRemoteEngine
     private const uint MOUSEEVENTF_MIDDLEUP   = 0x0040;
     private const uint MOUSEEVENTF_WHEEL      = 0x0800;
 
+    [DllImport("kernel32.dll")]
+    private static extern ulong GetTickCount64();
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private class MEMORYSTATUSEX
+    {{
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+        public MEMORYSTATUSEX()
+        {{
+            this.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
+        }}
+    }}
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalMemoryStatusEx([In, Out] MEMORYSTATUSEX lpBuffer);
+
+    private static string _apiBaseUrl = "";
+    private static string _localIp = "";
+    private static string _agentToken = "";
     private static volatile bool _streaming = false;
     private static volatile int _fps = 10;
     private static volatile int _quality = 65;
@@ -441,6 +481,370 @@ public static class NetTrackRemoteEngine
         return "";
     }}
 
+    private static int RunStaticProcess(string exeName, string args, int timeoutMs, out string combinedOut, out bool timedOut)
+    {{
+        combinedOut = "";
+        timedOut = false;
+        ProcessStartInfo psi = new ProcessStartInfo();
+        psi.FileName = exeName;
+        psi.Arguments = args;
+        psi.UseShellExecute = false;
+        psi.CreateNoWindow = true;
+        psi.RedirectStandardOutput = true;
+        psi.RedirectStandardError = true;
+        using (Process p = Process.Start(psi))
+        {{
+            string stdOut = p.StandardOutput.ReadToEnd();
+            string stdErr = p.StandardError.ReadToEnd();
+            if (!p.WaitForExit(timeoutMs))
+            {{
+                timedOut = true;
+                try {{ p.Kill(); }} catch {{}}
+                combinedOut = (stdOut + "\\n" + stdErr).Trim();
+                return -1;
+            }}
+            combinedOut = (stdOut + "\\n" + stdErr).Trim();
+            return p.ExitCode;
+        }}
+    }}
+
+    private static void PostJsonHttp(string postUrl, Dictionary<string, object> payload, string agentToken)
+    {{
+        string jsonBody = _json.Serialize(payload);
+        byte[] bodyBytes = Encoding.UTF8.GetBytes(jsonBody);
+        HttpWebRequest req = (HttpWebRequest)WebRequest.Create(postUrl);
+        req.Method = "POST";
+        req.ContentType = "application/json; charset=utf-8";
+        req.Timeout = 10000;
+        if (!string.IsNullOrEmpty(agentToken))
+        {{
+            req.Headers.Add("X-Agent-Token", agentToken);
+        }}
+        req.ContentLength = bodyBytes.Length;
+        using (Stream reqStream = req.GetRequestStream())
+        {{
+            reqStream.Write(bodyBytes, 0, bodyBytes.Length);
+        }}
+        using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse()) {{}}
+    }}
+
+    private static void ExecuteAndPostPlaybook(int runId, string playbookKey, string apiBaseUrl, string agentToken)
+    {{
+        if (runId <= 0 || string.IsNullOrEmpty(apiBaseUrl)) return;
+        Stopwatch sw = Stopwatch.StartNew();
+        string status = "failed";
+        string summary = "";
+        int exitCode = 1;
+
+        try
+        {{
+            string key = (playbookKey ?? "").Trim();
+            if (key == "restart_print_spooler")
+            {{
+                string o1; bool to1;
+                int rc1 = RunStaticProcess("net.exe", "stop Spooler", 15000, out o1, out to1);
+                string o2; bool to2;
+                int rc2 = RunStaticProcess("net.exe", "start Spooler", 15000, out o2, out to2);
+                if (to1 || to2)
+                {{
+                    status = "timeout";
+                    exitCode = -1;
+                    summary = "Print Spooler restart timed out after 30 seconds.";
+                }}
+                else
+                {{
+                    exitCode = rc2;
+                    status = (rc2 == 0) ? "success" : "failed";
+                    summary = (o1 + "\\n" + o2).Trim();
+                    if (string.IsNullOrEmpty(summary)) summary = (rc2 == 0) ? "Print Spooler service restarted successfully." : ("Exit code " + rc2 + " (stop=" + rc1 + ")");
+                }}
+            }}
+            else if (key == "flush_dns")
+            {{
+                string o; bool to;
+                int rc = RunStaticProcess("ipconfig.exe", "/flushdns", 30000, out o, out to);
+                if (to)
+                {{
+                    status = "timeout"; exitCode = -1; summary = "ipconfig /flushdns timed out after 30 seconds.";
+                }}
+                else
+                {{
+                    exitCode = rc; status = (rc == 0) ? "success" : "failed";
+                    summary = string.IsNullOrEmpty(o) ? ("ipconfig /flushdns exited with code " + rc) : o;
+                }}
+            }}
+            else if (key == "renew_ip")
+            {{
+                string o1; bool to1;
+                int rc1 = RunStaticProcess("ipconfig.exe", "/release", 15000, out o1, out to1);
+                string o2; bool to2;
+                int rc2 = RunStaticProcess("ipconfig.exe", "/renew", 15000, out o2, out to2);
+                if (to1 || to2)
+                {{
+                    status = "timeout"; exitCode = -1; summary = "DHCP lease renewal timed out after 30 seconds.";
+                }}
+                else
+                {{
+                    exitCode = rc2;
+                    status = (rc2 == 0) ? "success" : "failed";
+                    summary = (o1 + "\\n" + o2).Trim();
+                    if (string.IsNullOrEmpty(summary)) summary = (rc2 == 0) ? "DHCP lease renewed successfully." : ("Exit code " + rc2 + " (release=" + rc1 + ")");
+                }}
+            }}
+            else if (key == "clear_temp_cache")
+            {{
+                string tempDir = Path.GetTempPath();
+                DateTime cutoff = DateTime.UtcNow.AddDays(-1);
+                int removed = 0; int skipped = 0; long freed = 0;
+                if (Directory.Exists(tempDir))
+                {{
+                    string[] files = Directory.GetFiles(tempDir);
+                    for (int i = 0; i < files.Length; i++)
+                    {{
+                        try
+                        {{
+                            FileInfo fi = new FileInfo(files[i]);
+                            if (fi.LastWriteTimeUtc < cutoff)
+                            {{
+                                long sz = fi.Length;
+                                fi.Delete();
+                                removed++;
+                                freed += sz;
+                            }}
+                        }}
+                        catch {{ skipped++; }}
+                    }}
+                }}
+                status = "success";
+                exitCode = 0;
+                summary = "Removed " + removed + " stale temp file(s) (" + Math.Round(freed / 1048576.0, 2) + " MB freed); skipped " + skipped + " locked item(s).";
+            }}
+            else if (key == "restart_windows_update")
+            {{
+                string o1; bool to1;
+                RunStaticProcess("net.exe", "stop wuauserv", 7000, out o1, out to1);
+                string o2; bool to2;
+                RunStaticProcess("net.exe", "stop bits", 7000, out o2, out to2);
+                string o3; bool to3;
+                RunStaticProcess("net.exe", "start bits", 8000, out o3, out to3);
+                string o4; bool to4;
+                int rc4 = RunStaticProcess("net.exe", "start wuauserv", 8000, out o4, out to4);
+                if (to1 || to2 || to3 || to4)
+                {{
+                    status = "timeout"; exitCode = -1; summary = "Windows Update service restart timed out after 30 seconds.";
+                }}
+                else
+                {{
+                    exitCode = rc4;
+                    status = (rc4 == 0) ? "success" : "failed";
+                    summary = (o1 + "\\n" + o2 + "\\n" + o3 + "\\n" + o4).Trim();
+                    if (string.IsNullOrEmpty(summary)) summary = (rc4 == 0) ? "Restarted Windows Update (wuauserv) and BITS services." : ("net start wuauserv exited with code " + rc4);
+                }}
+            }}
+            else if (key == "clear_browser_cache")
+            {{
+                string localApp = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                string[] cacheDirs = new string[] {{
+                    Path.Combine(new string[] {{ localApp, "Microsoft", "Edge", "User Data", "Default", "Cache" }}),
+                    Path.Combine(new string[] {{ localApp, "Microsoft", "Edge", "User Data", "Default", "Code Cache" }}),
+                    Path.Combine(new string[] {{ localApp, "Google", "Chrome", "User Data", "Default", "Cache" }}),
+                    Path.Combine(new string[] {{ localApp, "Google", "Chrome", "User Data", "Default", "Code Cache" }})
+                }};
+                int removed = 0; int skipped = 0; long freed = 0;
+                for (int d = 0; d < cacheDirs.Length; d++)
+                {{
+                    try
+                    {{
+                        if (!Directory.Exists(cacheDirs[d])) continue;
+                        string[] files = Directory.GetFiles(cacheDirs[d], "*", SearchOption.AllDirectories);
+                        for (int i = 0; i < files.Length; i++)
+                        {{
+                            try
+                            {{
+                                FileInfo fi = new FileInfo(files[i]);
+                                long sz = fi.Length;
+                                fi.Delete();
+                                removed++;
+                                freed += sz;
+                            }}
+                            catch {{ skipped++; }}
+                        }}
+                    }}
+                    catch {{}}
+                }}
+                status = "success";
+                exitCode = 0;
+                summary = "Cleared " + removed + " Edge/Chrome cache file(s) (" + Math.Round(freed / 1048576.0, 2) + " MB freed); skipped " + skipped + " locked item(s).";
+            }}
+            else
+            {{
+                status = "failed";
+                exitCode = 1;
+                summary = "Unknown or disallowed playbook";
+            }}
+        }}
+        catch (Exception ex)
+        {{
+            status = "failed";
+            exitCode = 1;
+            summary = "Playbook error: " + ex.Message;
+        }}
+
+        sw.Stop();
+        if (summary != null && summary.Length > 2000) summary = summary.Substring(0, 2000);
+        Dictionary<string, object> result = new Dictionary<string, object>();
+        result["run_id"] = runId;
+        result["status"] = status;
+        result["output_summary"] = summary;
+        result["exit_code"] = exitCode;
+        result["duration_ms"] = (int)Math.Max(1, sw.ElapsedMilliseconds);
+
+        try
+        {{
+            string postUrl = apiBaseUrl.TrimEnd('/') + "/api/remediations/" + runId + "/result";
+            PostJsonHttp(postUrl, result, agentToken);
+        }}
+        catch {{}}
+    }}
+
+    private static void CaptureAndPostSnapshot(int ticketId, string apiBaseUrl, string localIp)
+    {{
+        if (ticketId <= 0 || string.IsNullOrEmpty(apiBaseUrl)) return;
+        try
+        {{
+            double cpuPct = 0.0;
+            try
+            {{
+                using (PerformanceCounter cpuCounter = new PerformanceCounter("Processor", "% Processor Time", "_Total"))
+                {{
+                    cpuCounter.NextValue();
+                    Thread.Sleep(300);
+                    cpuPct = Math.Round((double)cpuCounter.NextValue(), 1);
+                }}
+            }}
+            catch {{}}
+
+            double ramPct = 0.0;
+            try
+            {{
+                MEMORYSTATUSEX mem = new MEMORYSTATUSEX();
+                if (GlobalMemoryStatusEx(mem)) ramPct = (double)mem.dwMemoryLoad;
+            }}
+            catch {{}}
+
+            double freeDiskGb = 0.0;
+            try
+            {{
+                long freeBytes = 0;
+                foreach (DriveInfo di in DriveInfo.GetDrives())
+                {{
+                    if (di.IsReady && di.DriveType == DriveType.Fixed)
+                    {{
+                        freeBytes += di.TotalFreeSpace;
+                    }}
+                }}
+                freeDiskGb = Math.Round(freeBytes / 1073741824.0, 2);
+            }}
+            catch {{}}
+
+            long uptimeSec = 0;
+            try {{ uptimeSec = (long)(GetTickCount64() / 1000UL); }} catch {{}}
+
+            List<Dictionary<string, object>> topProcs = new List<Dictionary<string, object>>();
+            try
+            {{
+                Process[] procs = Process.GetProcesses();
+                List<Process> list = new List<Process>(procs);
+                list.Sort(delegate(Process a, Process b) {{
+                    long ma = 0; long mb = 0;
+                    try {{ ma = a.WorkingSet64; }} catch {{}}
+                    try {{ mb = b.WorkingSet64; }} catch {{}}
+                    return mb.CompareTo(ma);
+                }});
+                int limit = Math.Min(5, list.Count);
+                for (int i = 0; i < limit; i++)
+                {{
+                    Process p = list[i];
+                    try
+                    {{
+                        Dictionary<string, object> pd = new Dictionary<string, object>();
+                        pd["pid"] = p.Id;
+                        pd["name"] = p.ProcessName;
+                        pd["memory_mb"] = Math.Round(p.WorkingSet64 / 1048576.0, 1);
+                        topProcs.Add(pd);
+                    }}
+                    catch {{}}
+                }}
+                for (int i = 0; i < procs.Length; i++) {{ try {{ procs[i].Dispose(); }} catch {{}} }}
+            }}
+            catch {{}}
+
+            List<Dictionary<string, object>> recentErrors = new List<Dictionary<string, object>>();
+            try
+            {{
+                string[] logs = new string[] {{ "System", "Application" }};
+                for (int li = 0; li < logs.Length && recentErrors.Count < 5; li++)
+                {{
+                    try
+                    {{
+                        using (EventLog el = new EventLog(logs[li]))
+                        {{
+                            int count = el.Entries.Count;
+                            for (int idx = count - 1; idx >= 0 && idx >= count - 60 && recentErrors.Count < 5; idx--)
+                            {{
+                                EventLogEntry entry = el.Entries[idx];
+                                if (entry.EntryType == EventLogEntryType.Error)
+                                {{
+                                    Dictionary<string, object> ed = new Dictionary<string, object>();
+                                    ed["time"] = entry.TimeGenerated.ToUniversalTime().ToString("o");
+                                    ed["level"] = "Error";
+                                    ed["source"] = entry.Source;
+                                    ed["event_id"] = entry.InstanceId;
+                                    string msgText = entry.Message ?? "";
+                                    if (msgText.Length > 260) msgText = msgText.Substring(0, 260);
+                                    ed["message"] = msgText;
+                                    recentErrors.Add(ed);
+                                }}
+                            }}
+                        }}
+                    }}
+                    catch {{}}
+                }}
+            }}
+            catch {{}}
+
+            Dictionary<string, object> extra = new Dictionary<string, object>();
+            extra["hostname"] = Environment.MachineName;
+
+            Dictionary<string, object> payload = new Dictionary<string, object>();
+            payload["captured_by"] = "agent_auto";
+            payload["status"] = "completed";
+            payload["cpu_percent"] = cpuPct;
+            payload["ram_used_pct"] = ramPct;
+            payload["disk_free_gb"] = freeDiskGb;
+            payload["uptime_seconds"] = uptimeSec;
+            payload["ip_address"] = localIp;
+            payload["top_processes"] = topProcs;
+            payload["recent_errors"] = recentErrors;
+            payload["extra"] = extra;
+
+            string jsonBody = _json.Serialize(payload);
+            byte[] bodyBytes = Encoding.UTF8.GetBytes(jsonBody);
+            string postUrl = apiBaseUrl.TrimEnd('/') + "/api/tickets/" + ticketId + "/snapshots";
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(postUrl);
+            req.Method = "POST";
+            req.ContentType = "application/json; charset=utf-8";
+            req.Timeout = 10000;
+            req.ContentLength = bodyBytes.Length;
+            using (Stream reqStream = req.GetRequestStream())
+            {{
+                reqStream.Write(bodyBytes, 0, bodyBytes.Length);
+            }}
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse()) {{}}
+        }}
+        catch {{}}
+    }}
+
     private static void HandleControlMessage(ClientWebSocket ws, string jsonText, CancellationToken ct)
     {{
         Dictionary<string, object> msg = null;
@@ -497,6 +901,25 @@ public static class NetTrackRemoteEngine
         if (type == "switch_monitor")
         {{
             _monitorIdx = GetInt(msg, "monitor", 0);
+            return;
+        }}
+        if (type == "CAPTURE_SNAPSHOT")
+        {{
+            int tid = GetInt(msg, "ticket_id", 0);
+            if (tid > 0)
+            {{
+                Task.Run(delegate() {{ CaptureAndPostSnapshot(tid, _apiBaseUrl, _localIp); }});
+            }}
+            return;
+        }}
+        if (type == "RUN_PLAYBOOK")
+        {{
+            int rid = GetInt(msg, "run_id", 0);
+            string pkey = GetStr(msg, "playbook_key");
+            if (rid > 0)
+            {{
+                Task.Run(delegate() {{ ExecuteAndPostPlaybook(rid, pkey, _apiBaseUrl, _agentToken); }});
+            }}
             return;
         }}
 
@@ -597,6 +1020,19 @@ public static class NetTrackRemoteEngine
 
     public static void RunForever(string wsUrl)
     {{
+        RunForever(wsUrl, "", "", "");
+    }}
+
+    public static void RunForever(string wsUrl, string apiBaseUrl, string localIp)
+    {{
+        RunForever(wsUrl, apiBaseUrl, localIp, "");
+    }}
+
+    public static void RunForever(string wsUrl, string apiBaseUrl, string localIp, string agentToken)
+    {{
+        _apiBaseUrl = apiBaseUrl ?? "";
+        _localIp = localIp ?? "";
+        _agentToken = agentToken ?? "";
         // Detach from conhost.exe so Ctrl+C / console close events (0xC000013A) can never terminate the agent
         try {{ FreeConsole(); }} catch {{}}
         try {{ SetProcessDPIAware(); }} catch {{}}
@@ -698,7 +1134,7 @@ $userEsc = [Uri]::EscapeDataString("$env:USERDOMAIN\\$env:USERNAME")
 $tokEsc  = [Uri]::EscapeDataString($AgentToken)
 $fullWsUrl = "${{WsBaseUrl}}?hostname=${{hostEsc}}&ip=${{ipEsc}}&user=${{userEsc}}&token=${{tokEsc}}"
 
-[NetTrackRemoteEngine]::RunForever($fullWsUrl)
+[NetTrackRemoteEngine]::RunForever($fullWsUrl, $ApiBaseUrl, $localIp, $AgentToken)
 '''
 
 
@@ -864,6 +1300,7 @@ def push_remote_agent_sync(
                     dest_dir.mkdir(parents=True, exist_ok=True)
                     dest_file = dest_dir / "NetTrack_Remote_Agent.ps1"
                     dest_file.write_text(ps1_content, encoding="utf-8")
+                    (dest_dir / "restart_pending.flag").write_text("upgrade", encoding="utf-8")
 
                     create_res = subprocess.run(
                         [
@@ -891,6 +1328,27 @@ def push_remote_agent_sync(
                         err_out = (create_res.stderr or create_res.stdout or "").strip()
                         last_err = f"Task Scheduler ({cred_src}): {err_out.splitlines()[0] if err_out else 'create failed'}"
                         continue
+
+                    subprocess.run(
+                        [
+                            "schtasks.exe",
+                            "/End",
+                            "/S",
+                            ip,
+                            "/U",
+                            cand_user,
+                            "/P",
+                            raw_pass,
+                            "/TN",
+                            REMOTE_AGENT_TASK_NAME,
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=12,
+                        creationflags=creation_flags,
+                        check=False,
+                    )
+                    time.sleep(0.7)
 
                     run_res = subprocess.run(
                         [

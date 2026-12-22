@@ -18,15 +18,24 @@ from typing import Dict, List, Optional
 from urllib.parse import quote, urlparse
 
 import segno
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.backup_manager import create_backup, delete_backup, get_backups_dir, list_backups, resolve_backup_file
+from app.core.playbooks import list_playbooks
+from app.core.security import (
+    VALID_ROLES,
+    extract_actor_ip,
+    get_current_user,
+    log_audit_event,
+    normalize_role,
+    require_roles,
+)
 from app.database import (
     BASE_DIR,
     DATA_DIR,
@@ -37,6 +46,18 @@ from app.database import (
     get_database_size_kb,
     get_db,
     mask_database_url,
+)
+from app.dropbox import (
+    SECURE_DROPBOX_DIR,
+    format_bytes,
+    get_device_transfer_folder,
+    is_localhost_request,
+    list_device_folder_files,
+    list_dropbox_inbox,
+    resolve_dropbox_file,
+    resolve_dropbox_folder,
+    resolve_sender_identity,
+    save_drop_upload_file,
 )
 from app.excel_export import build_inventory_workbook, build_tickets_workbook
 from app.inventory_collector import (
@@ -51,10 +72,14 @@ from app.models import (
     Device,
     DeviceEvent,
     IPAddress,
+    IpPhone,
     KBArticle,
+    SecurityAuditLog,
     StaffUser,
     TeamMember,
     Ticket,
+    TicketFeedback,
+    TicketRemediationRun,
     VLAN,
     parse_uptime_seconds,
     set_sla_targets,
@@ -63,6 +88,13 @@ from app.notifications import dispatch_alert_sync, fire_alert_background, has_an
 from app.remote_agent import build_remote_agent_bat, build_remote_agent_ps1, push_remote_agent_sync
 from app.remote_hub import remote_hub
 from app.remote_relay import relay
+from app.routers.ai import router as ai_router
+from app.routers.audit import build_audit_log_query, router as audit_router
+from app.routers.devices import router as devices_router
+from app.routers.integrations import request_agent_snapshot, router as integrations_router
+from app.routers.ip_phones import build_ip_phones_query, router as ip_phones_router
+from app.routers.remediation import router as remediation_router
+from app.routers.xla import compute_xla_summary, router as xla_router
 from app.scanner import calculate_subnet_info, lookup_oui_vendor, probe_single_host, resolve_hostname, scan_subnet
 from app.security_audit import audit_host_security_sync
 from app.security import (
@@ -97,6 +129,10 @@ TICKET_CATEGORIES = [
     "PC Slow / Hardware",
     "Printer / Peripheral",
     "Software / Login Access",
+    "No Dial Tone",
+    "One-Way Audio",
+    "Extension / Name Change",
+    "Voicemail Reset",
     "Network Down",
     "IP Conflict",
     "Hardware",
@@ -108,6 +144,10 @@ CLIENT_CATEGORIES = [
     "PC Slow / Hardware",
     "Printer / Peripheral",
     "Software / Login Access",
+    "No Dial Tone",
+    "One-Way Audio",
+    "Extension / Name Change",
+    "Voicemail Reset",
     "Other",
 ]
 CLIENT_DEPARTMENTS = [
@@ -401,7 +441,7 @@ def _migrate_legacy_admin(db: Session) -> None:
             StaffUser(
                 username=uname,
                 full_name="IT Administrator",
-                role="Admin",
+                role="admin",
                 password_hash=hash_row.value,
                 is_active=True,
             )
@@ -434,7 +474,7 @@ def _resolve_session_user(db: Session, token: Optional[str]) -> Optional[dict]:
             "user_id": user.id,
             "username": user.username,
             "full_name": user.full_name,
-            "role": user.role,
+            "role": normalize_role(user.role),
         }
     # Legacy single-admin token without user_id
     u_match = db.query(StaffUser).filter(StaffUser.username == payload["username"].lower()).first()
@@ -445,9 +485,14 @@ def _resolve_session_user(db: Session, token: Optional[str]) -> Optional[dict]:
             "user_id": u_match.id,
             "username": u_match.username,
             "full_name": u_match.full_name,
-            "role": u_match.role,
+            "role": normalize_role(u_match.role),
         }
-    return payload
+    return {
+        "user_id": None,
+        "username": payload["username"],
+        "full_name": payload.get("full_name") or payload["username"],
+        "role": normalize_role(payload.get("role"), default="admin"),
+    }
 
 
 def _current_actor(request: Request) -> str:
@@ -524,13 +569,24 @@ app = FastAPI(
     lifespan=lifespan,
 )
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.include_router(integrations_router)
+app.include_router(ip_phones_router)
+app.include_router(devices_router)
+app.include_router(audit_router)
+app.include_router(remediation_router)
+app.include_router(xla_router)
+app.include_router(ai_router)
 
 SESSION_COOKIE_NAME = "nettrack_session"
 PUBLIC_AUTH_EXEMPT_PATHS = {
+    "/health",
     "/login",
     "/logout",
     "/submit-ticket",
+    "/drop",
+    "/api/drop/upload",
     "/api/agent/checkin",
+    "/api/webhooks/zabbix",
     "/settings/agent-script",
     "/settings/agent-installer",
     "/settings/remote-agent-script",
@@ -539,9 +595,22 @@ PUBLIC_AUTH_EXEMPT_PATHS = {
     "/favicon.ico",
 }
 
+LOCALHOST_ONLY_DROPBOX_PREFIXES = (
+    "/drop/inbox",
+    "/api/drop/download/",
+    "/api/drop/open-folder",
+)
 
 ADMIN_ONLY_PREFIXES = ("/vault", "/users", "/settings")
 STAFF_SELF_SERVICE_PATHS = {"/users/me/password"}
+VIEWER_ALLOWED_PREFIXES = (
+    "/submit-ticket",
+    "/tickets",
+    "/logout",
+    "/login",
+    "/users/me/password",
+    "/uploads/",
+)
 
 
 @app.middleware("http")
@@ -550,13 +619,37 @@ async def admin_auth_middleware(request: Request, call_next):
     path = request.url.path
     request.state.admin_user = None
     request.state.user_full_name = None
-    request.state.user_role = "Admin"
+    request.state.user_role = "admin"
     request.state.user_id = None
+
+    # Strict localhost-only enforcement for Private Drop Box inbox/downloads
+    if any(path == p or path.startswith(p) for p in LOCALHOST_ONLY_DROPBOX_PREFIXES):
+        if not is_localhost_request(request):
+            log_audit_event(
+                None,
+                "ACCESS_DENIED",
+                request=request,
+                status="denied",
+                details={"path": path, "reason": "localhost_only"},
+            )
+            if path.startswith("/api/"):
+                return JSONResponse(
+                    {"detail": "Forbidden: Drop Inbox is only accessible from the server PC (localhost)."},
+                    status_code=403,
+                )
+            return HTMLResponse(
+                "403 Forbidden: Drop Inbox is only accessible from the server PC (localhost).",
+                status_code=403,
+            )
+
     if (
         path in PUBLIC_AUTH_EXEMPT_PATHS
         or path.startswith("/static/")
         or path.startswith("/ws/agent/")
         or path in ("/agent/client_agent.py", "/agent/requirements.txt")
+        or (request.method == "POST" and path.startswith("/api/tickets/") and path.endswith("/snapshots"))
+        or (request.method == "POST" and path.startswith("/api/tickets/") and path.endswith("/feedback"))
+        or (request.method == "POST" and path.startswith("/api/remediations/") and path.endswith("/result"))
     ):
         return await call_next(request)
 
@@ -571,23 +664,65 @@ async def admin_auth_middleware(request: Request, call_next):
         return await call_next(request)
 
     if session_info:
+        role = normalize_role(session_info.get("role"))
         request.state.admin_user = session_info["username"]
         request.state.user_full_name = session_info.get("full_name") or session_info["username"]
-        request.state.user_role = session_info.get("role") or "Technician"
+        request.state.user_role = role
         request.state.user_id = session_info.get("user_id")
 
-        # Enforce Admin-only sections (Vault, Users, Settings) while letting Technicians change own password
+        # Enforce Admin-only sections (Vault, Users, Settings) while letting Staff change own password
         if (
-            request.state.user_role != "Admin"
+            role != "admin"
             and path not in STAFF_SELF_SERVICE_PATHS
             and any(path == p or path.startswith(p + "/") for p in ADMIN_ONLY_PREFIXES)
         ):
+            log_audit_event(
+                None,
+                "ACCESS_DENIED",
+                user=session_info,
+                request=request,
+                status="denied",
+                details={"path": path, "method": request.method, "required_roles": ["admin"]},
+            )
             if request.headers.get("HX-Request"):
                 return _with_toast(Response(status_code=403), "Administrator role is required for that action.", "error")
+            if path.startswith("/api/") or role == "viewer":
+                return JSONResponse({"detail": "Forbidden: administrator role required."}, status_code=403) if path.startswith("/api/") else HTMLResponse("403 Forbidden: Administrator role is required.", status_code=403)
             return _redirect("/dashboard", err="Administrator role is required to access that section.")
+
+        # Enforce viewer role isolation (client portal / own tickets read-only)
+        if role == "viewer":
+            if path in ("/", "/dashboard"):
+                return RedirectResponse(url="/tickets", status_code=303)
+            is_allowed_viewer = (
+                path in ("/tickets", "/tickets/queue", "/tickets/workload")
+                or (request.method == "GET" and path.startswith("/tickets/") and (path.endswith("/drawer") or path.endswith("/viewers")))
+                or (request.method == "POST" and path.startswith("/tickets/") and (path.endswith("/heartbeat") or path.endswith("/leave")))
+                or (request.method == "GET" and path.startswith("/api/tickets/") and path.endswith("/snapshots"))
+                or (
+                    request.method == "GET"
+                    and (path == "/api/ip-phones" or (path.startswith("/api/ip-phones/") and not path.endswith("/export")))
+                )
+                or path in ("/logout", "/login", "/users/me/password", "/submit-ticket")
+                or path.startswith("/uploads/")
+            )
+            if not is_allowed_viewer:
+                log_audit_event(
+                    None,
+                    "ACCESS_DENIED",
+                    user=session_info,
+                    request=request,
+                    status="denied",
+                    details={"path": path, "method": request.method, "viewer_restricted": True},
+                )
+                if path.startswith("/api/"):
+                    return JSONResponse({"detail": "Forbidden: viewer role is read-only for own tickets."}, status_code=403)
+                return HTMLResponse("403 Forbidden: Viewer role has read-only access to own tickets and client portal.", status_code=403)
 
         return await call_next(request)
 
+    if path.startswith("/api/"):
+        return JSONResponse({"detail": "Authentication required"}, status_code=401)
     if request.headers.get("HX-Request"):
         return Response(status_code=401, headers={"HX-Redirect": "/login"})
     next_url = path + (f"?{request.url.query}" if request.url.query else "")
@@ -835,21 +970,32 @@ def _nav_context(db: Session, request: Optional[Request] = None) -> dict:
     current_user_fullname = (
         getattr(request.state, "user_full_name", None) if request is not None else None
     )
-    current_user_role = (
-        getattr(request.state, "user_role", "Admin") if request is not None else "Admin"
+    current_user_role = normalize_role(
+        getattr(request.state, "user_role", "admin") if request is not None else "admin",
+        default="admin",
     )
-    is_admin_role = (not admin_auth_enabled) or (current_user_role == "Admin")
+    is_admin_role = (not admin_auth_enabled) or (current_user_role == "admin")
+    can_view_audit_logs = (not admin_auth_enabled) or (current_user_role in ("admin", "manager"))
+    is_localhost = is_localhost_request(request)
+    dropbox_count = None
+    if is_localhost:
+        try:
+            _, dropbox_count, _ = list_dropbox_inbox()
+        except Exception:
+            dropbox_count = 0
 
     return {
         "nav_counts": {
             "vlans": len(vlans),
             "devices": devices_count,
+            "ip_phones": db.query(IpPhone).count(),
             "full_specs": full_specs_count,
             "fingerprinted": fingerprinted_count,
             "open_tickets": open_tickets_count,
             "kb": kb_count,
             "vault": vault_count,
             "users": staff_users_count,
+            **({"dropbox": dropbox_count} if dropbox_count is not None else {}),
         },
         "nav_vlans": vlans,
         "scanner_active": scanner_active,
@@ -859,6 +1005,8 @@ def _nav_context(db: Session, request: Optional[Request] = None) -> dict:
         "current_user_fullname": current_user_fullname or current_admin_user,
         "current_user_role": current_user_role,
         "is_admin_role": is_admin_role,
+        "can_view_audit_logs": can_view_audit_logs,
+        "is_localhost": is_localhost,
         "remote_online_ids": remote_hub.online_device_ids(),
         "relay_online_ips": relay.online_ips() | remote_hub.online_ips(),
         "server_lan_ip": _get_server_lan_ip(),
@@ -1544,6 +1692,12 @@ async def _execute_all_vlans_scan(
 # ---------------------------------------------------------------------------
 # Global Instant Search
 # ---------------------------------------------------------------------------
+@app.get("/health")
+def health_check():
+    """Lightweight read-only health check endpoint for uptime and smoke tests."""
+    return {"status": "ok"}
+
+
 @app.get("/api/search", response_class=HTMLResponse)
 def global_search(
     request: Request,
@@ -1572,6 +1726,7 @@ def global_search(
                 Device.logged_in_user.ilike(like),
                 Device.switch_name.ilike(like),
                 Device.switch_port.ilike(like),
+                Device.switch_vlan.ilike(like),
             )
         )
         .limit(6)
@@ -1715,6 +1870,14 @@ def login_submit(
     staff = db.query(StaffUser).filter(StaffUser.username == clean_u).first()
     if staff is not None:
         if not staff.is_active:
+            log_audit_event(
+                None,
+                "LOGIN_FAILED",
+                user=staff,
+                request=request,
+                status="denied",
+                details={"reason": "account_disabled"},
+            )
             return templates.TemplateResponse(
                 request,
                 "login.html",
@@ -1729,15 +1892,25 @@ def login_submit(
         if verify_admin_password(password, staff.password_hash):
             staff.last_login_at = _utcnow()
             db.commit()
+            norm_role = normalize_role(staff.role)
+            log_audit_event(
+                db,
+                "LOGIN_SUCCESS",
+                user=staff,
+                request=request,
+                status="success",
+            )
             token = create_session_token(
                 username=staff.username,
-                role=staff.role,
+                role=norm_role,
                 full_name=staff.full_name,
                 user_id=staff.id,
             )
-            # Technicians redirected to dashboard if next_url is an admin-only path
-            if staff.role != "Admin" and any(safe_next == p or safe_next.startswith(p + "/") for p in ADMIN_ONLY_PREFIXES):
+            # Non-admins redirected away from admin-only paths; viewers land on /tickets
+            if norm_role != "admin" and any(safe_next == p or safe_next.startswith(p + "/") for p in ADMIN_ONLY_PREFIXES):
                 safe_next = "/dashboard"
+            if norm_role == "viewer" and safe_next in ("/", "/dashboard"):
+                safe_next = "/tickets"
             resp = RedirectResponse(url=safe_next, status_code=303)
             resp.set_cookie(
                 key=SESSION_COOKIE_NAME,
@@ -1753,7 +1926,16 @@ def login_submit(
         expected_user = (settings.get("admin_username") or "admin").strip().lower()
         stored_hash = settings.get("admin_password_hash") or ""
         if clean_u == expected_user and verify_admin_password(password, stored_hash):
-            token = create_session_token(username=clean_u, role="Admin", full_name="IT Administrator")
+            log_audit_event(
+                None,
+                "LOGIN_SUCCESS",
+                actor_username=clean_u,
+                actor_role="admin",
+                request=request,
+                status="success",
+                details={"legacy_fallback": True},
+            )
+            token = create_session_token(username=clean_u, role="admin", full_name="IT Administrator")
             resp = RedirectResponse(url=safe_next, status_code=303)
             resp.set_cookie(
                 key=SESSION_COOKIE_NAME,
@@ -1764,6 +1946,14 @@ def login_submit(
             )
             return resp
 
+    log_audit_event(
+        None,
+        "LOGIN_FAILED",
+        actor_username=clean_u or "anonymous",
+        request=request,
+        status="denied",
+        details={"reason": "invalid_credentials"},
+    )
     return templates.TemplateResponse(
         request,
         "login.html",
@@ -1789,9 +1979,22 @@ def logout_route():
 async def client_submit_ticket_page(
     request: Request,
     device_id: Optional[int] = Query(default=None),
+    code: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
 ):
     ctx = await _detect_client_context(request, db, device_id=device_id)
+    clean_code = (code or "").strip().upper()
+    lookup_ticket = None
+    lookup_feedback = None
+    if clean_code:
+        lookup_ticket = (
+            db.query(Ticket)
+            .options(joinedload(Ticket.feedback))
+            .filter(func.upper(Ticket.ticket_code) == clean_code)
+            .first()
+        )
+        if lookup_ticket is not None:
+            lookup_feedback = lookup_ticket.feedback
     return templates.TemplateResponse(
         request,
         "submit_ticket.html",
@@ -1805,6 +2008,9 @@ async def client_submit_ticket_page(
             "categories": CLIENT_CATEGORIES,
             "urgencies": CLIENT_URGENCIES,
             "submitted_ticket": None,
+            "lookup_code": clean_code,
+            "lookup_ticket": lookup_ticket,
+            "lookup_feedback": lookup_feedback,
             "error_msg": None,
         },
     )
@@ -1813,6 +2019,7 @@ async def client_submit_ticket_page(
 @app.post("/submit-ticket", response_class=HTMLResponse)
 async def client_submit_ticket_post(
     request: Request,
+    background_tasks: BackgroundTasks,
     requester_name: str = Form(...),
     department: str = Form(...),
     department_custom: str = Form(default=""),
@@ -1892,6 +2099,8 @@ async def client_submit_ticket_post(
     db.add(ticket)
     db.commit()
     db.refresh(ticket)
+    if ticket.device_id:
+        background_tasks.add_task(request_agent_snapshot, ticket.id, ticket.device_id)
 
     try:
         s = _get_settings(db)
@@ -2109,6 +2318,7 @@ def dashboard(
             "offline_devices": offline_devices,
             "open_tickets": open_tickets,
             "critical_high_count": critical_high_count,
+            "xla_summary": compute_xla_summary(db, window_days=30),
             "overall_used_reserved": overall_used_reserved,
             "overall_total_ips": overall_total_ips,
             "overall_ip_pct": overall_ip_pct,
@@ -2902,6 +3112,7 @@ def devices_page(
                 Device.installed_software.ilike(like),
                 Device.switch_name.ilike(like),
                 Device.switch_port.ilike(like),
+                Device.switch_vlan.ilike(like),
             )
         )
 
@@ -3220,6 +3431,9 @@ def export_devices_excel(
                 Device.ip_address.ilike(like),
                 Device.mac_address.ilike(like),
                 Device.serial_number.ilike(like),
+                Device.switch_name.ilike(like),
+                Device.switch_port.ilike(like),
+                Device.switch_vlan.ilike(like),
             )
         )
 
@@ -4212,7 +4426,7 @@ def update_admin_auth_settings(
                 return _redirect("/settings", err="Admin password and confirmation do not match.")
             new_hash = hash_admin_password(admin_password)
             _set_setting(db, "admin_password_hash", new_hash)
-        elif not existing_hash and db.query(StaffUser).filter(StaffUser.role == "Admin", StaffUser.is_active == True).count() == 0:
+        elif not existing_hash and db.query(StaffUser).filter(func.lower(StaffUser.role) == "admin", StaffUser.is_active == True).count() == 0:
             return _redirect("/settings", err="Please enter an IT staff password (at least 6 characters) to enable login.")
 
         # Ensure matching Admin account exists in staff_users
@@ -4221,7 +4435,7 @@ def update_admin_auth_settings(
             staff = StaffUser(
                 username=clean_user,
                 full_name="IT Administrator",
-                role="Admin",
+                role="admin",
                 password_hash=new_hash or existing_hash,
                 is_active=True,
             )
@@ -4229,7 +4443,7 @@ def update_admin_auth_settings(
             db.flush()
         elif staff is not None:
             staff.is_active = True
-            staff.role = "Admin"
+            staff.role = "admin"
             if new_hash:
                 staff.password_hash = new_hash
 
@@ -4239,7 +4453,7 @@ def update_admin_auth_settings(
 
         token = create_session_token(
             username=staff.username if staff else clean_user,
-            role="Admin",
+            role="admin",
             full_name=staff.full_name if staff else "IT Administrator",
             user_id=staff.id if staff else None,
         )
@@ -4266,7 +4480,7 @@ def update_admin_auth_settings(
             staff = StaffUser(
                 username=clean_user,
                 full_name="IT Administrator",
-                role="Admin",
+                role="admin",
                 password_hash=new_hash,
                 is_active=True,
             )
@@ -4275,11 +4489,11 @@ def update_admin_auth_settings(
         else:
             staff.password_hash = new_hash
             staff.is_active = True
-            staff.role = "Admin"
+            staff.role = "admin"
         db.commit()
         token = create_session_token(
             username=staff.username,
-            role="Admin",
+            role="admin",
             full_name=staff.full_name,
             user_id=staff.id,
         )
@@ -4299,7 +4513,7 @@ def update_admin_auth_settings(
 # ---------------------------------------------------------------------------
 # Multi-User IT Staff Accounts & Role-Based Access Management (/users)
 # ---------------------------------------------------------------------------
-STAFF_ROLES = ["Admin", "Technician"]
+STAFF_ROLES = ["admin", "manager", "technician", "viewer"]
 
 
 @app.get("/users", response_class=HTMLResponse)
@@ -4307,6 +4521,7 @@ def users_page(
     request: Request,
     msg: Optional[str] = Query(default=None),
     err: Optional[str] = Query(default=None),
+    _user: dict = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
     users = db.query(StaffUser).order_by(StaffUser.role.asc(), StaffUser.username.asc()).all()
@@ -4326,11 +4541,13 @@ def users_page(
 
 @app.post("/users")
 def create_staff_user(
+    request: Request,
     username: str = Form(...),
     full_name: str = Form(...),
-    role: str = Form(default="Technician"),
+    role: str = Form(default="technician"),
     password: str = Form(...),
     confirm_password: str = Form(...),
+    current_user: dict = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
     clean_u = "".join(c for c in username.strip().lower() if c.isalnum() or c in "._-")
@@ -4342,42 +4559,53 @@ def create_staff_user(
         return _redirect("/users", err="Password must be at least 6 characters.")
     if password != confirm_password:
         return _redirect("/users", err="Password and confirmation do not match.")
-    eff_role = role if role in STAFF_ROLES else "Technician"
+    eff_role = normalize_role(role, default="viewer")
 
-    db.add(
-        StaffUser(
-            username=clean_u,
-            full_name=full_name.strip() or clean_u,
-            role=eff_role,
-            password_hash=hash_admin_password(password),
-            is_active=True,
-        )
+    created = StaffUser(
+        username=clean_u,
+        full_name=full_name.strip() or clean_u,
+        role=eff_role,
+        password_hash=hash_admin_password(password),
+        is_active=True,
     )
+    db.add(created)
     db.commit()
+    db.refresh(created)
+    log_audit_event(
+        db,
+        "USER_CREATED",
+        user=current_user,
+        request=request,
+        status="success",
+        details={"target_user_id": created.id, "target_username": created.username, "role": eff_role},
+    )
     return _redirect("/users", msg=f"Created {eff_role} account '{clean_u}'.")
 
 
 @app.post("/users/{user_id}/edit")
 def edit_staff_user(
+    request: Request,
     user_id: int,
     full_name: str = Form(...),
-    role: str = Form(default="Technician"),
+    role: str = Form(default="technician"),
     is_active: str = Form(default=""),
     new_password: str = Form(default=""),
+    current_user: dict = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
     user = db.query(StaffUser).filter(StaffUser.id == user_id).first()
     if not user:
         return _redirect("/users", err="Staff user not found.")
 
-    eff_role = role if role in STAFF_ROLES else user.role
+    old_role = normalize_role(user.role)
+    eff_role = normalize_role(role, default=old_role)
     want_active = is_active == "on"
 
     # Guard: never allow disabling or demoting the very last active Admin
-    if user.role == "Admin" and user.is_active and (eff_role != "Admin" or not want_active):
+    if old_role == "admin" and user.is_active and (eff_role != "admin" or not want_active):
         other_admins = (
             db.query(StaffUser)
-            .filter(StaffUser.role == "Admin", StaffUser.is_active == True, StaffUser.id != user.id)
+            .filter(func.lower(StaffUser.role) == "admin", StaffUser.is_active == True, StaffUser.id != user.id)
             .count()
         )
         if other_admins == 0:
@@ -4392,6 +4620,20 @@ def edit_staff_user(
         user.password_hash = hash_admin_password(new_password)
 
     db.commit()
+    if old_role != eff_role:
+        log_audit_event(
+            db,
+            "ROLE_CHANGED",
+            user=current_user,
+            request=request,
+            status="success",
+            details={
+                "target_user_id": user.id,
+                "target_username": user.username,
+                "old_role": old_role,
+                "new_role": eff_role,
+            },
+        )
     return _redirect("/users", msg=f"Updated IT staff account '{user.username}'.")
 
 
@@ -4399,6 +4641,7 @@ def edit_staff_user(
 def delete_staff_user(
     request: Request,
     user_id: int,
+    _user: dict = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
     user = db.query(StaffUser).filter(StaffUser.id == user_id).first()
@@ -4406,10 +4649,10 @@ def delete_staff_user(
         return _redirect("/users", err="Staff user not found.")
     if getattr(request.state, "user_id", None) == user.id:
         return _redirect("/users", err="You cannot delete the account you are currently signed in with.")
-    if user.role == "Admin" and user.is_active:
+    if normalize_role(user.role) == "admin" and user.is_active:
         other_admins = (
             db.query(StaffUser)
-            .filter(StaffUser.role == "Admin", StaffUser.is_active == True, StaffUser.id != user.id)
+            .filter(func.lower(StaffUser.role) == "admin", StaffUser.is_active == True, StaffUser.id != user.id)
             .count()
         )
         if other_admins == 0:
@@ -4424,12 +4667,13 @@ def delete_staff_user(
 def toggle_multi_user_auth(
     request: Request,
     enable: str = Form(...),
+    _user: dict = Depends(require_roles("admin")),
     db: Session = Depends(get_db),
 ):
     if enable == "true":
         first_admin = (
             db.query(StaffUser)
-            .filter(StaffUser.role == "Admin", StaffUser.is_active == True)
+            .filter(func.lower(StaffUser.role) == "admin", StaffUser.is_active == True)
             .order_by(StaffUser.id.asc())
             .first()
         )
@@ -4439,7 +4683,7 @@ def toggle_multi_user_auth(
         db.commit()
         token = create_session_token(
             username=first_admin.username,
-            role=first_admin.role,
+            role=normalize_role(first_admin.role),
             full_name=first_admin.full_name,
             user_id=first_admin.id,
         )
@@ -4775,11 +5019,19 @@ def _filter_tickets_query(
     q: str,
     assigned_to: str = "All",
     department: str = "All",
+    viewer_names: Optional[List[str]] = None,
 ):
     query = db.query(Ticket).options(
         joinedload(Ticket.device).joinedload(Device.vlan),
+        joinedload(Ticket.ip_phone),
         joinedload(Ticket.assigned_member),
     )
+    if viewer_names:
+        lowered = [n.strip().lower() for n in viewer_names if n and n.strip()]
+        if lowered:
+            query = query.filter(func.lower(Ticket.requester).in_(lowered))
+        else:
+            query = query.filter(Ticket.id == -1)
     if tab == "unassigned":
         query = query.filter(Ticket.assigned_to_id.is_(None), Ticket.status != "Resolved")
     elif tab == "open":
@@ -4828,6 +5080,7 @@ def create_team_member(
     email_or_ext: str = Form(default=""),
     email: str = Form(default=""),
     telegram_chat_id: str = Form(default=""),
+    _user: dict = Depends(require_roles("admin", "manager")),
     db: Session = Depends(get_db),
 ):
     clean_name = full_name.strip()
@@ -4858,6 +5111,7 @@ def edit_team_member(
     email: str = Form(default=""),
     telegram_chat_id: str = Form(default=""),
     is_active: str = Form(default=""),
+    _user: dict = Depends(require_roles("admin", "manager")),
     db: Session = Depends(get_db),
 ):
     m = db.query(TeamMember).filter(TeamMember.id == member_id).first()
@@ -4873,7 +5127,11 @@ def edit_team_member(
 
 
 @app.post("/team/{member_id}/toggle")
-def toggle_team_member(member_id: int, db: Session = Depends(get_db)):
+def toggle_team_member(
+    member_id: int,
+    _user: dict = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+):
     m = db.query(TeamMember).filter(TeamMember.id == member_id).first()
     if not m:
         return _redirect("/tickets", err="Team member not found.")
@@ -4884,7 +5142,11 @@ def toggle_team_member(member_id: int, db: Session = Depends(get_db)):
 
 
 @app.post("/team/{member_id}/delete")
-def delete_team_member(member_id: int, db: Session = Depends(get_db)):
+def delete_team_member(
+    member_id: int,
+    _user: dict = Depends(require_roles("admin", "manager")),
+    db: Session = Depends(get_db),
+):
     m = db.query(TeamMember).filter(TeamMember.id == member_id).first()
     if not m:
         return _redirect("/tickets", err="Team member not found.")
@@ -4943,7 +5205,20 @@ def tickets_queue_partial(
     q: str = Query(default=""),
     db: Session = Depends(get_db),
 ):
-    tickets = _filter_tickets_query(db, tab, category, q, assigned_to=assigned_to, department=department).all()
+    viewer_names = (
+        [getattr(request.state, "admin_user", None), getattr(request.state, "user_full_name", None)]
+        if getattr(request.state, "user_role", "admin") == "viewer"
+        else None
+    )
+    tickets = _filter_tickets_query(
+        db,
+        tab,
+        category,
+        q,
+        assigned_to=assigned_to,
+        department=department,
+        viewer_names=viewer_names,
+    ).all()
     wl = _build_team_workload(db)
     return templates.TemplateResponse(
         request,
@@ -4972,6 +5247,7 @@ def tickets_page(
     department: str = Query(default="All"),
     q: str = Query(default=""),
     raise_for_device: Optional[int] = Query(default=None),
+    raise_for_phone: Optional[int] = Query(default=None),
     msg: Optional[str] = Query(default=None),
     err: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
@@ -4986,7 +5262,20 @@ def tickets_page(
     elif status == "Resolved" and tab == "all":
         tab = "resolved"
 
-    all_tickets = db.query(Ticket).all()
+    viewer_names = (
+        [getattr(request.state, "admin_user", None), getattr(request.state, "user_full_name", None)]
+        if getattr(request.state, "user_role", "admin") == "viewer"
+        else None
+    )
+    if viewer_names:
+        lowered = [n.strip().lower() for n in viewer_names if n and n.strip()]
+        all_tickets = (
+            db.query(Ticket).filter(func.lower(Ticket.requester).in_(lowered)).all()
+            if lowered
+            else []
+        )
+    else:
+        all_tickets = db.query(Ticket).all()
     tab_counts = {
         "all": len(all_tickets),
         "unassigned": sum(1 for t in all_tickets if t.assigned_to_id is None and t.status != "Resolved"),
@@ -4996,7 +5285,15 @@ def tickets_page(
         "resolved": sum(1 for t in all_tickets if t.status == "Resolved"),
     }
 
-    tickets = _filter_tickets_query(db, tab, category, q, assigned_to=assigned_to, department=department).all()
+    tickets = _filter_tickets_query(
+        db,
+        tab,
+        category,
+        q,
+        assigned_to=assigned_to,
+        department=department,
+        viewer_names=viewer_names,
+    ).all()
     wl = _build_team_workload(db)
     # Build distinct department list combining standard + any custom departments on existing tickets
     dept_set = list(CLIENT_DEPARTMENTS)
@@ -5018,6 +5315,12 @@ def tickets_page(
         if raise_for_device
         else None
     )
+    ip_phones_list = db.query(IpPhone).order_by(IpPhone.extension.asc(), IpPhone.id.asc()).all()
+    prefill_phone = (
+        db.query(IpPhone).filter(IpPhone.id == raise_for_phone).first()
+        if raise_for_phone
+        else None
+    )
 
     return templates.TemplateResponse(
         request,
@@ -5027,6 +5330,7 @@ def tickets_page(
             "active_page": "tickets",
             "tickets": tickets,
             "devices": devices,
+            "ip_phones": ip_phones_list,
             "tab": tab,
             "tab_counts": tab_counts,
             "workload_cards": wl["workload_cards"],
@@ -5045,6 +5349,7 @@ def tickets_page(
             "selected_department": department,
             "q": q,
             "prefill_device": prefill_device,
+            "prefill_phone": prefill_phone,
             "msg": msg,
             "err": err,
         },
@@ -5078,7 +5383,11 @@ def ticket_drawer(
 ):
     ticket = (
         db.query(Ticket)
-        .options(joinedload(Ticket.device).joinedload(Device.vlan), joinedload(Ticket.assigned_member))
+        .options(
+            joinedload(Ticket.device).joinedload(Device.vlan),
+            joinedload(Ticket.ip_phone),
+            joinedload(Ticket.assigned_member),
+        )
         .filter(Ticket.id == ticket_id)
         .first()
     )
@@ -5105,6 +5414,8 @@ def ticket_drawer(
             "is_windows_host": sys.platform.startswith("win"),
             "remote_online_ids": remote_hub.online_device_ids(),
         "relay_online_ips": relay.online_ips() | remote_hub.online_ips(),
+            "current_user_role": normalize_role(getattr(request.state, "user_role", "admin"), default="admin"),
+            "remediation_playbooks": list_playbooks(),
         },
     )
 
@@ -5156,6 +5467,7 @@ def assign_ticket_inline(
     ticket_id: int,
     assigned_to_id: str = Form(default=""),
     auto_status: str = Form(default="1"),
+    _user: dict = Depends(require_roles("admin", "manager")),
     db: Session = Depends(get_db),
 ):
     """One-click inline Manager assignment via HTMX without page reload."""
@@ -5231,6 +5543,7 @@ def bulk_assign_tickets(
     assigned_to_id: str = Form(...),
     auto_status: str = Form(default="on"),
     manager_instructions: str = Form(default=""),
+    _user: dict = Depends(require_roles("admin", "manager")),
     db: Session = Depends(get_db),
 ):
     """Bulk-dispatch multiple incoming tickets to a chosen IT technician at once."""
@@ -5301,6 +5614,7 @@ def bulk_assign_tickets(
 
 @app.post("/tickets")
 def create_ticket(
+    background_tasks: BackgroundTasks,
     title: str = Form(...),
     description: str = Form(default=""),
     requester: str = Form(default="IT Admin"),
@@ -5309,6 +5623,7 @@ def create_ticket(
     category: str = Form(default="Other"),
     priority: str = Form(default="Medium"),
     device_id: Optional[str] = Form(default=""),
+    ip_phone_id: Optional[str] = Form(default=""),
     device_name: str = Form(default=""),
     ip_address: str = Form(default=""),
     vlan_label: str = Form(default=""),
@@ -5319,12 +5634,18 @@ def create_ticket(
     db: Session = Depends(get_db),
 ):
     parsed_device_id = int(device_id) if device_id and device_id.isdigit() else None
+    parsed_phone_id = int(ip_phone_id) if ip_phone_id and ip_phone_id.isdigit() else None
     dev = (
         db.query(Device)
         .options(joinedload(Device.vlan))
         .filter(Device.id == parsed_device_id)
         .first()
         if parsed_device_id
+        else None
+    )
+    phone = (
+        db.query(IpPhone).filter(IpPhone.id == parsed_phone_id).first()
+        if parsed_phone_id
         else None
     )
 
@@ -5335,6 +5656,11 @@ def create_ticket(
             f"VLAN {dev.vlan.vlan_id} - {dev.vlan.name}" if dev.vlan else vlan_label.strip() or None
         )
         resolved_specs = hardware_specs.strip() or dev.hardware_summary or None
+    elif phone:
+        resolved_name = device_name.strip() or f"Ext {phone.extension} — {phone.display_name}"
+        resolved_ip = ip_address.strip() or phone.ip_address
+        resolved_vlan = vlan_label.strip() or (f"Voice VLAN {phone.voice_vlan}" if phone.voice_vlan else None)
+        resolved_specs = hardware_specs.strip() or phone.summary_line or None
     else:
         resolved_name = device_name.strip() or None
         resolved_ip = ip_address.strip() or None
@@ -5350,6 +5676,7 @@ def create_ticket(
     ticket = Ticket(
         ticket_code=_next_ticket_code(db),
         device_id=dev.id if dev else None,
+        ip_phone_id=phone.id if phone else None,
         device_name=resolved_name,
         ip_address=resolved_ip,
         vlan_label=resolved_vlan,
@@ -5376,6 +5703,8 @@ def create_ticket(
     db.add(ticket)
     db.commit()
     db.refresh(ticket)
+    if ticket.device_id:
+        background_tasks.add_task(request_agent_snapshot, ticket.id, ticket.device_id)
     try:
         s = _get_settings(db)
         should_notify = (
@@ -5445,7 +5774,11 @@ def update_ticket(
 ):
     ticket = (
         db.query(Ticket)
-        .options(joinedload(Ticket.device).joinedload(Device.vlan), joinedload(Ticket.assigned_member))
+        .options(
+            joinedload(Ticket.device).joinedload(Device.vlan),
+            joinedload(Ticket.ip_phone),
+            joinedload(Ticket.assigned_member),
+        )
         .filter(Ticket.id == ticket_id)
         .first()
     )
@@ -5524,6 +5857,8 @@ def update_ticket(
                 "is_windows_host": sys.platform.startswith("win"),
                 "remote_online_ids": remote_hub.online_device_ids(),
         "relay_online_ips": relay.online_ips() | remote_hub.online_ips(),
+                "current_user_role": normalize_role(getattr(request.state, "user_role", "admin"), default="admin"),
+                "remediation_playbooks": list_playbooks(),
             },
         )
         resp.headers["HX-Trigger"] = json.dumps(
@@ -5546,7 +5881,11 @@ async def rescan_ticket_device(
 ):
     ticket = (
         db.query(Ticket)
-        .options(joinedload(Ticket.device).joinedload(Device.vlan), joinedload(Ticket.assigned_member))
+        .options(
+            joinedload(Ticket.device).joinedload(Device.vlan),
+            joinedload(Ticket.ip_phone),
+            joinedload(Ticket.assigned_member),
+        )
         .filter(Ticket.id == ticket_id)
         .first()
     )
@@ -5593,6 +5932,8 @@ async def rescan_ticket_device(
             "is_windows_host": sys.platform.startswith("win"),
             "remote_online_ids": remote_hub.online_device_ids(),
         "relay_online_ips": relay.online_ips() | remote_hub.online_ips(),
+            "current_user_role": normalize_role(getattr(request.state, "user_role", "admin"), default="admin"),
+            "remediation_playbooks": list_playbooks(),
         },
     )
     return _with_toast(
@@ -5620,6 +5961,7 @@ def delete_ticket(ticket_id: int, db: Session = Depends(get_db)):
 def device_remote_viewer(
     request: Request,
     device_id: int,
+    _user: dict = Depends(require_roles("admin", "technician")),
     db: Session = Depends(get_db),
 ):
     device = (
@@ -5788,8 +6130,9 @@ async def ws_remote_agent(websocket: WebSocket):
 
 @app.websocket("/ws/remote/viewer/{device_id}")
 async def ws_remote_viewer(websocket: WebSocket, device_id: int):
-    """Authenticated IT admin HTML5 Canvas viewer WebSocket."""
+    """Authenticated IT admin/technician HTML5 Canvas viewer WebSocket."""
     db = SessionLocal()
+    viewer_user: dict = {"user_id": None, "username": "local_admin", "role": "admin"}
     try:
         settings = _get_settings(db)
         auth_active = _is_auth_active(db)
@@ -5798,6 +6141,24 @@ async def ws_remote_viewer(websocket: WebSocket, device_id: int):
             sess = _resolve_session_user(db, websocket.cookies.get(SESSION_COOKIE_NAME))
             if not sess:
                 await websocket.close(code=4401, reason="IT Staff sign-in required")
+                return
+            viewer_user = {
+                "user_id": sess.get("user_id"),
+                "username": sess["username"],
+                "role": normalize_role(sess.get("role")),
+            }
+            if viewer_user["role"] not in ("admin", "technician"):
+                dev_denied = db.query(Device).filter(Device.id == device_id).first()
+                log_audit_event(
+                    None,
+                    "ACCESS_DENIED",
+                    user=viewer_user,
+                    request=websocket,
+                    device=dev_denied,
+                    status="denied",
+                    details={"path": f"/ws/remote/viewer/{device_id}", "required_roles": ["admin", "technician"]},
+                )
+                await websocket.close(code=4403, reason="Forbidden: admin or technician role required")
                 return
             admin_actor = f"{sess['full_name']} ({sess['username']})" if sess.get("full_name") else sess["username"]
         dev = db.query(Device).filter(Device.id == device_id).first()
@@ -5822,9 +6183,20 @@ async def ws_remote_viewer(websocket: WebSocket, device_id: int):
 
     await websocket.accept()
     started_ts = time.time()
-    viewer_ip = websocket.client.host if websocket.client else "unknown"
+    viewer_ip = extract_actor_ip(websocket) or "unknown"
 
     # Audit log start of remote session
+    log_audit_event(
+        None,
+        "REMOTE_SESSION_START",
+        user=viewer_user,
+        request=websocket,
+        target_device_id=device_id,
+        target_hostname=dev_hostname,
+        target_ip=dev_ip,
+        status="success",
+        details={"mode": "device_hub", "view_only": view_only},
+    )
     db = SessionLocal()
     try:
         dev_obj = db.query(Device).filter(Device.id == device_id).first()
@@ -5910,6 +6282,17 @@ async def ws_remote_viewer(websocket: WebSocket, device_id: int):
             poll_task.cancel()
         await remote_hub.detach_viewer(device_id, websocket)
         elapsed = int(time.time() - started_ts)
+        log_audit_event(
+            None,
+            "REMOTE_SESSION_END",
+            user=viewer_user,
+            request=websocket,
+            target_device_id=device_id,
+            target_hostname=dev_hostname,
+            target_ip=dev_ip,
+            status="success",
+            details={"mode": "device_hub", "duration_seconds": elapsed},
+        )
         if elapsed >= 2:
             db = SessionLocal()
             try:
@@ -6040,6 +6423,7 @@ def download_python_client_requirements():
 async def push_remote_agent_to_device(
     request: Request,
     device_id: int,
+    _user: dict = Depends(require_roles("admin", "technician")),
     db: Session = Depends(get_db),
 ):
     """1-click remote push: copy NetTrack_Remote_Agent.ps1 via SMB and launch it inside the
@@ -6101,6 +6485,7 @@ def api_remote_agents():
 def ip_remote_viewer(
     request: Request,
     ip_address: str,
+    _user: dict = Depends(require_roles("admin", "technician")),
     db: Session = Depends(get_db),
 ):
     """Render the built-in Live Remote Support Viewer targeting a client IP address."""
@@ -6267,17 +6652,55 @@ async def ws_ip_viewer(websocket: WebSocket, ip_address: str):
     """Browser viewer WebSocket for `/remote/{ip_address}` supporting both Python relay agents
     and pushed native Windows agents (`remote_hub`) seamlessly."""
     clean_ip = ip_address.strip()
+    viewer_user: dict = {"user_id": None, "username": "local_admin", "role": "admin"}
+    target_dev_id: Optional[int] = None
+    target_host: Optional[str] = None
     db = SessionLocal()
     try:
+        dev_match = db.query(Device).filter(Device.ip_address == clean_ip).first()
+        if dev_match:
+            target_dev_id = dev_match.id
+            target_host = dev_match.hostname
         if _is_auth_active(db):
             sess = _resolve_session_user(db, websocket.cookies.get(SESSION_COOKIE_NAME))
             if not sess:
                 await websocket.close(code=4401, reason="IT Staff sign-in required")
                 return
+            viewer_user = {
+                "user_id": sess.get("user_id"),
+                "username": sess["username"],
+                "role": normalize_role(sess.get("role")),
+            }
+            if viewer_user["role"] not in ("admin", "technician"):
+                log_audit_event(
+                    None,
+                    "ACCESS_DENIED",
+                    user=viewer_user,
+                    request=websocket,
+                    target_device_id=target_dev_id,
+                    target_hostname=target_host,
+                    target_ip=clean_ip,
+                    status="denied",
+                    details={"path": f"/ws/viewer/{clean_ip}", "required_roles": ["admin", "technician"]},
+                )
+                await websocket.close(code=4403, reason="Forbidden: admin or technician role required")
+                return
     finally:
         db.close()
 
     await websocket.accept()
+    started_ts = time.time()
+    log_audit_event(
+        None,
+        "REMOTE_SESSION_START",
+        user=viewer_user,
+        request=websocket,
+        target_device_id=target_dev_id,
+        target_hostname=target_host,
+        target_ip=clean_ip,
+        status="success",
+        details={"mode": "ip_relay"},
+    )
     hub_device_id: Optional[int] = None
     relay_attached = False
 
@@ -6352,3 +6775,457 @@ async def ws_ip_viewer(websocket: WebSocket, ip_address: str):
             await remote_hub.detach_viewer(hub_device_id, websocket)
         if relay_attached:
             await relay.disconnect_viewer(clean_ip, websocket)
+        log_audit_event(
+            None,
+            "REMOTE_SESSION_END",
+            user=viewer_user,
+            request=websocket,
+            target_device_id=target_dev_id or hub_device_id,
+            target_hostname=target_host,
+            target_ip=clean_ip,
+            status="success",
+            details={"mode": "ip_relay", "duration_seconds": int(time.time() - started_ts)},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Security Audit Logs UI (Admin & Manager only)
+# ---------------------------------------------------------------------------
+AUDIT_ACTION_OPTIONS = [
+    "REMOTE_SESSION_START",
+    "REMOTE_SESSION_END",
+    "FILE_UPLOAD",
+    "FILE_DOWNLOAD",
+    "FILE_DELETE",
+    "ROLE_CHANGED",
+    "USER_CREATED",
+    "LOGIN_SUCCESS",
+    "LOGIN_FAILED",
+    "ACCESS_DENIED",
+    "IP_PHONE_CREATED",
+    "IP_PHONE_UPDATED",
+    "IP_PHONE_DELETED",
+    "IP_PHONE_SUBNET_SCANNED",
+    "IP_PHONE_CSV_IMPORTED",
+    "SWITCH_PORTS_SYNCED",
+]
+
+
+@app.get("/ip-phones", response_class=HTMLResponse)
+def ip_phones_page(
+    request: Request,
+    q: str = Query(default=""),
+    department: str = Query(default=""),
+    voice_vlan: str = Query(default=""),
+    switch_name: str = Query(default=""),
+    registration_status: str = Query(default=""),
+    msg: Optional[str] = Query(default=None),
+    err: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    """IP Phone asset directory view for IT staff (Admin, Manager, Technician)."""
+    current_user = get_current_user(request, db)
+    role = normalize_role(current_user.get("role"))
+    if role not in ("admin", "manager", "technician"):
+        log_audit_event(
+            None,
+            "ACCESS_DENIED",
+            user=current_user,
+            request=request,
+            status="denied",
+            details={"path": "/ip-phones", "method": "GET", "required_roles": ["admin", "manager", "technician"]},
+        )
+        return templates.TemplateResponse(
+            request,
+            "forbidden.html",
+            {
+                **_nav_context(db, request),
+                "active_page": "ip_phones",
+                "detail": "IP Phone directory management is restricted to Administrators, Managers, and Technicians.",
+            },
+            status_code=403,
+        )
+
+    phones = build_ip_phones_query(
+        db,
+        q=q or None,
+        department=department or None,
+        voice_vlan=voice_vlan or None,
+        switch_name=switch_name or None,
+        registration_status=registration_status or None,
+    ).all()
+    all_phones = db.query(IpPhone).all()
+    departments = sorted({p.department for p in all_phones if p.department})
+    voice_vlans = sorted({p.voice_vlan for p in all_phones if p.voice_vlan})
+    switches = sorted({p.switch_name for p in all_phones if p.switch_name})
+
+    return templates.TemplateResponse(
+        request,
+        "ip_phones.html",
+        {
+            **_nav_context(db, request),
+            "active_page": "ip_phones",
+            "phones": phones,
+            "total_phones": len(all_phones),
+            "online_phones": sum(1 for p in all_phones if p.registration_status == "online"),
+            "departments": departments,
+            "voice_vlans": voice_vlans,
+            "switches": switches,
+            "filters": {
+                "q": q,
+                "department": department,
+                "voice_vlan": voice_vlan,
+                "switch_name": switch_name,
+                "registration_status": registration_status,
+            },
+            "msg": msg,
+            "err": err,
+        },
+    )
+
+
+@app.get("/audit-logs", response_class=HTMLResponse)
+def audit_logs_page(
+    request: Request,
+    action: str = Query(default=""),
+    actor_username: str = Query(default=""),
+    target_device_id: str = Query(default=""),
+    status: str = Query(default=""),
+    date_from: str = Query(default=""),
+    date_to: str = Query(default=""),
+    db: Session = Depends(get_db),
+):
+    """Read-only Security Audit Logs view restricted to Admin and Manager roles."""
+    current_user = get_current_user(request, db)
+    if normalize_role(current_user.get("role")) not in ("admin", "manager"):
+        log_audit_event(
+            None,
+            "ACCESS_DENIED",
+            user=current_user,
+            request=request,
+            status="denied",
+            details={"path": "/audit-logs", "method": "GET", "required_roles": ["admin", "manager"]},
+        )
+        return templates.TemplateResponse(
+            request,
+            "forbidden.html",
+            {
+                **_nav_context(db, request),
+                "active_page": "audit_logs",
+                "detail": "Access to Security Audit Logs is restricted to Administrators and Managers.",
+            },
+            status_code=403,
+        )
+
+    parsed_dev_id = int(target_device_id) if target_device_id.strip().isdigit() else None
+    logs = (
+        build_audit_log_query(
+            db,
+            action=action or None,
+            actor_username=actor_username or None,
+            target_device_id=parsed_dev_id,
+            status=status or None,
+            date_from=date_from or None,
+            date_to=date_to or None,
+        )
+        .limit(200)
+        .all()
+    )
+    return templates.TemplateResponse(
+        request,
+        "audit_logs.html",
+        {
+            **_nav_context(db, request),
+            "active_page": "audit_logs",
+            "logs": logs,
+            "action_options": AUDIT_ACTION_OPTIONS,
+            "filters": {
+                "action": action,
+                "actor_username": actor_username,
+                "target_device_id": target_device_id,
+                "status": status,
+                "date_from": date_from,
+                "date_to": date_to,
+            },
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Private One-Way Drop Box & Per-PC File Transfer Endpoints
+# ---------------------------------------------------------------------------
+def _require_localhost(request: Request) -> None:
+    if not is_localhost_request(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Forbidden: Drop Inbox is only accessible from the server PC (localhost).",
+        )
+
+
+@app.get("/drop", response_class=HTMLResponse)
+async def drop_box_page(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Public upload-only drop box. Never lists existing files, folders, or downloads."""
+    identity = await resolve_sender_identity(request, db)
+    return templates.TemplateResponse(
+        request,
+        "drop_box.html",
+        {
+            "sender_ip": identity["ip"],
+            "sender_hostname": identity["hostname"],
+        },
+    )
+
+
+@app.post("/api/drop/upload")
+async def drop_box_upload(
+    request: Request,
+    sender_name: str = Form(default=""),
+    files: Optional[List[UploadFile]] = File(default=None),
+    file: Optional[UploadFile] = File(default=None),
+    db: Session = Depends(get_db),
+):
+    """Accept one or more files from any LAN PC and store under sender-specific folder."""
+    incoming: List[UploadFile] = []
+    if files:
+        incoming.extend([f for f in files if f is not None and f.filename])
+    if file is not None and file.filename:
+        incoming.append(file)
+
+    if not incoming:
+        raise HTTPException(status_code=400, detail="Please choose at least one file to send.")
+
+    identity = await resolve_sender_identity(request, db, sender_name=sender_name)
+    folder_name = identity["folder_name"] or "unknown"
+    matched_device = identity.get("device")
+
+    saved_items: List[dict] = []
+    try:
+        for item in incoming:
+            try:
+                saved = await save_drop_upload_file(item, folder_name=folder_name)
+                if saved is not None:
+                    saved_items.append(saved)
+                    log_audit_event(
+                        db,
+                        "FILE_UPLOAD",
+                        request=request,
+                        device=matched_device,
+                        target_hostname=identity.get("hostname"),
+                        target_ip=identity.get("ip"),
+                        resource_path=f"{folder_name}/{saved['filename']}",
+                        status="success",
+                        actor_username=identity.get("sender_name") or identity.get("ip") or "lan_sender",
+                        actor_role="sender",
+                        details={"file_size_bytes": saved["size_bytes"], "via": "drop_box"},
+                    )
+            finally:
+                await item.close()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    if not saved_items:
+        raise HTTPException(status_code=400, detail="Uploaded file(s) were empty.")
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "message": "Sent successfully",
+            "count": len(saved_items),
+            "uploaded": saved_items,
+        }
+    )
+
+
+@app.get("/drop/inbox", response_class=HTMLResponse)
+def drop_box_inbox_page(
+    request: Request,
+    _user: dict = Depends(require_roles("admin", "technician")),
+    db: Session = Depends(get_db),
+):
+    """Strictly localhost-only viewer for received Private Drop Box files."""
+    _require_localhost(request)
+    folders, total_files, total_bytes = list_dropbox_inbox()
+    port = request.url.port or 8008
+    drop_url = f"http://{_get_server_lan_ip()}:{port}/drop"
+    return templates.TemplateResponse(
+        request,
+        "drop_inbox.html",
+        {
+            **_nav_context(db, request),
+            "active_page": "drop_inbox",
+            "folders": folders,
+            "total_files": total_files,
+            "total_size_label": format_bytes(total_bytes),
+            "dropbox_path": str(SECURE_DROPBOX_DIR.resolve()),
+            "drop_url": drop_url,
+        },
+    )
+
+
+@app.get("/api/drop/download/{folder}/{filename}")
+def drop_box_download(
+    request: Request,
+    folder: str,
+    filename: str,
+    current_user: dict = Depends(require_roles("admin", "technician")),
+):
+    """Strictly localhost-only file download with strict path-traversal protection."""
+    _require_localhost(request)
+    target = resolve_dropbox_file(folder, filename)
+    if target is None:
+        raise HTTPException(status_code=404, detail="File not found")
+    log_audit_event(
+        None,
+        "FILE_DOWNLOAD",
+        user=current_user,
+        request=request,
+        resource_path=f"{folder}/{target.name}",
+        status="success",
+        details={"file_size_bytes": target.stat().st_size, "via": "drop_inbox"},
+    )
+    return FileResponse(target, filename=target.name)
+
+
+@app.post("/api/drop/open-folder")
+def drop_box_open_folder(
+    request: Request,
+    folder: Optional[str] = Query(default=None),
+    _user: dict = Depends(require_roles("admin", "technician")),
+):
+    """Strictly localhost-only action to open the Drop Box folder in Windows Explorer."""
+    _require_localhost(request)
+    target_dir = resolve_dropbox_folder(folder)
+    if target_dir is None:
+        raise HTTPException(status_code=404, detail="Drop Box folder not found")
+
+    try:
+        if sys.platform.startswith("win"):
+            subprocess.Popen(["explorer", str(target_dir)])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(target_dir)])
+        else:
+            subprocess.Popen(["xdg-open", str(target_dir)])
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not open folder: {exc}")
+
+    return JSONResponse({"ok": True, "path": str(target_dir)})
+
+
+@app.get("/api/devices/{device_id}/files")
+def list_device_transfer_files(
+    device_id: int,
+    _user: dict = Depends(require_roles("admin", "technician")),
+    db: Session = Depends(get_db),
+):
+    """List files inside an individual device's isolated file transfer folder."""
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    folder = get_device_transfer_folder(device)
+    files = list_device_folder_files(folder)
+    return JSONResponse({"device_id": device.id, "folder": folder, "files": files})
+
+
+@app.post("/api/devices/{device_id}/files/upload")
+async def upload_device_transfer_file(
+    request: Request,
+    device_id: int,
+    file: UploadFile = File(...),
+    current_user: dict = Depends(require_roles("admin", "technician")),
+    db: Session = Depends(get_db),
+):
+    """Upload a file into a device's strictly isolated per-PC transfer folder."""
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    if not file or not file.filename:
+        raise HTTPException(status_code=400, detail="File is required")
+
+    folder = get_device_transfer_folder(device)
+    try:
+        saved = await save_drop_upload_file(file, folder_name=folder)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    finally:
+        await file.close()
+
+    if saved is None:
+        raise HTTPException(status_code=400, detail="Uploaded file was empty")
+
+    log_audit_event(
+        db,
+        "FILE_UPLOAD",
+        user=current_user,
+        request=request,
+        device=device,
+        resource_path=f"{folder}/{saved['filename']}",
+        status="success",
+        details={"file_size_bytes": saved["size_bytes"]},
+    )
+    return JSONResponse({"ok": True, "device_id": device.id, "folder": folder, "file": saved})
+
+
+@app.get("/api/devices/{device_id}/files/{filename}")
+def download_device_transfer_file(
+    request: Request,
+    device_id: int,
+    filename: str,
+    current_user: dict = Depends(require_roles("admin", "technician")),
+    db: Session = Depends(get_db),
+):
+    """Download a file strictly inside the device's per-PC transfer folder."""
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    folder = get_device_transfer_folder(device)
+    target = resolve_dropbox_file(folder, filename)
+    if target is None:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    size_bytes = target.stat().st_size
+    log_audit_event(
+        db,
+        "FILE_DOWNLOAD",
+        user=current_user,
+        request=request,
+        device=device,
+        resource_path=f"{folder}/{target.name}",
+        status="success",
+        details={"file_size_bytes": size_bytes},
+    )
+    return FileResponse(target, filename=target.name)
+
+
+@app.delete("/api/devices/{device_id}/files/{filename}")
+def delete_device_transfer_file(
+    request: Request,
+    device_id: int,
+    filename: str,
+    current_user: dict = Depends(require_roles("admin", "technician")),
+    db: Session = Depends(get_db),
+):
+    """Delete a file strictly inside the device's per-PC transfer folder."""
+    device = db.query(Device).filter(Device.id == device_id).first()
+    if not device:
+        raise HTTPException(status_code=404, detail="Device not found")
+    folder = get_device_transfer_folder(device)
+    target = resolve_dropbox_file(folder, filename)
+    if target is None:
+        raise HTTPException(status_code=404, detail="File not found")
+
+    size_bytes = target.stat().st_size
+    target.unlink()
+    log_audit_event(
+        db,
+        "FILE_DELETE",
+        user=current_user,
+        request=request,
+        device=device,
+        resource_path=f"{folder}/{target.name}",
+        status="success",
+        details={"file_size_bytes": size_bytes},
+    )
+    return JSONResponse({"ok": True, "deleted": target.name})

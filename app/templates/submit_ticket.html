@@ -471,6 +471,98 @@
         </div>
       {% endif %}
 
+      <!-- Check Ticket Status & 1-5 Star XLA Rating -->
+      <div class="nt-card p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-xs font-semibold uppercase tracking-wider" style="color: var(--nt-text-2);">Check Ticket Status &amp; Rate Support</h2>
+            <p class="text-[11px] mt-0.5" style="color: var(--nt-text-3);">Enter your ticket ID (e.g. TCK-1001) to view status or rate resolved service.</p>
+          </div>
+          <form method="get" action="/submit-ticket" class="flex items-center gap-1.5">
+            <input type="text" name="code" value="{{ lookup_code | default('') }}" placeholder="TCK-1001"
+                   class="w-28 px-2.5 py-1 text-xs font-mono uppercase nt-input" />
+            <button type="submit" class="px-3 py-1 text-xs nt-btn-secondary">Check</button>
+          </form>
+        </div>
+
+        {% if lookup_code is defined and lookup_code %}
+          {% if lookup_ticket %}
+            <div class="rounded-lg border p-3.5 space-y-3 text-xs" style="background-color: var(--nt-subtle); border-color: var(--nt-border);">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="font-mono font-bold" style="color: var(--nt-accent-text);">{{ lookup_ticket.ticket_code }}</div>
+                <span class="px-2 py-0.5 rounded text-[11px] font-semibold"
+                      style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if lookup_ticket.status in ['Resolved', 'Closed'] else 'background-color: var(--nt-accent-soft); color: var(--nt-accent-text);' }}">
+                  {{ lookup_ticket.status }}
+                </span>
+              </div>
+              <div class="font-medium">{{ lookup_ticket.title }}</div>
+
+              {% if lookup_ticket.status in ['Resolved', 'Closed'] %}
+                <div class="pt-2 border-t space-y-2.5"
+                     style="border-color: var(--nt-border);"
+                     data-initial-comment="{{ lookup_feedback.comment if lookup_feedback and lookup_feedback.comment else '' }}"
+                     data-requester="{{ lookup_ticket.requester or 'Client User' }}"
+                     x-data="{
+                       rating: {{ lookup_feedback.rating if lookup_feedback else 5 }},
+                       comment: '',
+                       requesterName: 'Client User',
+                       saving: false,
+                       savedMsg: '',
+                       errMsg: '',
+                       submitRating() {
+                         this.saving = true;
+                         this.savedMsg = '';
+                         this.errMsg = '';
+                         fetch('/api/tickets/{{ lookup_ticket.id }}/feedback', {
+                           method: 'POST',
+                           headers: { 'Content-Type': 'application/json' },
+                           body: JSON.stringify({
+                             rating: this.rating,
+                             comment: this.comment,
+                             submitted_by: this.requesterName
+                           })
+                         })
+                           .then(async r => {
+                             const data = await r.json().catch(() => ({}));
+                             if (!r.ok) throw new Error(data.detail || ('HTTP ' + r.status));
+                             return data;
+                           })
+                           .then(() => { this.savedMsg = 'Thank you! Your XLA feedback has been recorded.'; })
+                           .catch(e => { this.errMsg = e.message || 'Could not save feedback.'; })
+                           .finally(() => { this.saving = false; });
+                       }
+                     }"
+                     x-init="comment = $el.dataset.initialComment || ''; requesterName = $el.dataset.requester || 'Client User';">
+                  <div class="text-[11px] font-semibold" style="color: var(--nt-text-2);">Rate your IT support experience (1–5 stars):</div>
+                  <div class="flex items-center gap-1.5">
+                    <template x-for="n in [1, 2, 3, 4, 5]" :key="n">
+                      <button type="button"
+                              @click="rating = n"
+                              class="px-2.5 py-1 rounded border text-sm transition"
+                              :style="rating >= n ? 'background-color: #FEF3C7; border-color: #F59E0B; color: #D97706;' : 'background-color: var(--nt-surface); border-color: var(--nt-border); color: var(--nt-text-3);'"
+                              x-text="'★'"></button>
+                    </template>
+                    <span class="ml-1 font-mono text-[11px]" style="color: var(--nt-text-2);" x-text="rating + ' / 5'"></span>
+                  </div>
+                  <input type="text" x-model="comment" placeholder="Optional feedback comment..."
+                         class="w-full px-2.5 py-1.5 text-xs nt-input" />
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-[11px] font-medium" style="color: var(--nt-ok);" x-show="savedMsg" x-text="savedMsg"></span>
+                    <span class="text-[11px] font-medium" style="color: var(--nt-err);" x-show="errMsg" x-text="errMsg"></span>
+                    <button type="button" @click="submitRating()" :disabled="saving"
+                            class="ml-auto px-3 py-1.5 text-xs nt-btn-primary">
+                      <span x-text="saving ? 'Saving...' : 'Submit Rating'"></span>
+                    </button>
+                  </div>
+                </div>
+              {% endif %}
+            </div>
+          {% else %}
+            <div class="text-xs" style="color: var(--nt-err);">No ticket found with ID {{ lookup_code }}.</div>
+          {% endif %}
+        {% endif %}
+      </div>
+
       <p class="text-center text-[11px]" style="color: var(--nt-text-3);" x-text="t('footerText')">
         Internal IT Department Service Desk • NetTrack
       </p>

@@ -329,6 +329,7 @@
     </div>
 
     <nav class="p-2.5 space-y-5 flex-1 overflow-y-auto">
+      {% if current_user_role is not defined or current_user_role != 'viewer' %}
       <div>
         <div class="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Infrastructure</div>
         <div class="space-y-0.5">
@@ -365,12 +366,24 @@
               <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.devices }}</span>
             {% endif %}
           </a>
+
+          <a href="/ip-phones" class="nt-nav-item {{ 'active' if active_page == 'ip_phones' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="phone" class="w-4 h-4"></i>
+              IP Phones
+            </span>
+            {% if nav_counts is defined and nav_counts.ip_phones is defined %}
+              <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.ip_phones }}</span>
+            {% endif %}
+          </a>
         </div>
       </div>
+      {% endif %}
 
       <div>
         <div class="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Service Desk</div>
         <div class="space-y-0.5">
+          {% if current_user_role is not defined or current_user_role != 'viewer' %}
           <a href="/tickets" class="nt-nav-item {{ 'active' if active_page == 'tickets' else '' }}">
             <span class="flex items-center gap-2.5">
               <i data-lucide="inbox" class="w-4 h-4"></i>
@@ -393,6 +406,14 @@
               <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.kb }}</span>
             {% endif %}
           </a>
+          {% else %}
+          <a href="/tickets" class="nt-nav-item {{ 'active' if active_page == 'tickets' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="inbox" class="w-4 h-4"></i>
+              My Tickets
+            </span>
+          </a>
+          {% endif %}
 
           <a href="/submit-ticket" target="_blank" rel="noopener" class="nt-nav-item">
             <span class="flex items-center gap-2.5">
@@ -400,13 +421,35 @@
               Client Portal
             </span>
           </a>
+
+          {% if is_localhost is defined and is_localhost and (not admin_auth_enabled or current_user_role in ['admin', 'technician']) %}
+          <a href="/drop/inbox" class="nt-nav-item {{ 'active' if active_page == 'drop_inbox' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="archive" class="w-4 h-4"></i>
+              Drop Inbox (Local Only)
+            </span>
+            {% if nav_counts is defined and nav_counts.dropbox is defined %}
+              <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.dropbox }}</span>
+            {% endif %}
+          </a>
+          {% endif %}
         </div>
       </div>
 
-      {% if is_admin_role is not defined or is_admin_role %}
+      {% if (can_view_audit_logs is defined and can_view_audit_logs) or (is_admin_role is not defined or is_admin_role) %}
       <div>
         <div class="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Administration</div>
         <div class="space-y-0.5">
+          {% if can_view_audit_logs is defined and can_view_audit_logs %}
+          <a href="/audit-logs" class="nt-nav-item {{ 'active' if active_page == 'audit_logs' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="shield-check" class="w-4 h-4"></i>
+              Audit Logs
+            </span>
+          </a>
+          {% endif %}
+
+          {% if is_admin_role is not defined or is_admin_role %}
           <a href="/vault" class="nt-nav-item {{ 'active' if active_page == 'vault' else '' }}">
             <span class="flex items-center gap-2.5">
               <i data-lucide="key-round" class="w-4 h-4"></i>
@@ -433,6 +476,7 @@
               Settings
             </span>
           </a>
+          {% endif %}
         </div>
       </div>
       {% endif %}

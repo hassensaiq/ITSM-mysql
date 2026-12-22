@@ -30,6 +30,9 @@ HEADERS = [
     "Last Logged-in User",
     "Status",
     "Last Scanned Timestamp",
+    "Switch / Port",
+    "Switch VLAN",
+    "Port Last Seen",
 ]
 
 TICKET_HEADERS = [
@@ -167,6 +170,12 @@ def build_inventory_workbook(
         ram_val = round(d.ram_gb, 1) if d.ram_gb is not None else ""
         ts = d.last_scanned or d.last_checked
         ts_str = ts.strftime("%Y-%m-%d %H:%M:%S UTC") if ts else ""
+        sw_port_str = (
+            f"{d.switch_name} — {d.switch_port}"
+            if (d.switch_name and d.switch_port)
+            else (d.switch_port or d.switch_name or "")
+        )
+        port_seen_str = d.port_last_seen_at.strftime("%Y-%m-%d %H:%M:%S UTC") if getattr(d, "port_last_seen_at", None) else ""
 
         rows_data.append(
             [
@@ -184,6 +193,9 @@ def build_inventory_workbook(
                 d.logged_in_user or "",
                 d.status,
                 ts_str,
+                sw_port_str,
+                getattr(d, "switch_vlan", None) or "",
+                port_seen_str,
             ]
         )
 
@@ -232,6 +244,9 @@ def build_inventory_workbook(
                     "",
                     ip_rec.status,
                     ts_str,
+                    "",
+                    "",
+                    "",
                 ]
             )
 

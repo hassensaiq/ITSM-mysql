@@ -9,6 +9,8 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    JSON,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -178,8 +180,10 @@ class Device(Base):
     warranty_expiry = Column(String(40), nullable=True)
     printer_toner_pct = Column(Integer, nullable=True)
     printer_page_count = Column(Integer, nullable=True)
-    switch_name = Column(String(120), nullable=True)
+    switch_name = Column(String(128), nullable=True)
     switch_port = Column(String(80), nullable=True)
+    switch_vlan = Column(String(32), nullable=True)
+    port_last_seen_at = Column(DateTime(timezone=True), nullable=True)
     ssl_cert_expiry = Column(String(30), nullable=True)
     ssl_cert_issuer = Column(String(160), nullable=True)
     tls_version = Column(String(30), nullable=True)
@@ -376,6 +380,9 @@ class Ticket(Base):
     device_id = Column(
         Integer, ForeignKey("devices.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    ip_phone_id = Column(
+        Integer, ForeignKey("ip_phones.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     device_name = Column(String(120), nullable=True)
     ip_address = Column(String(45), nullable=True)
     vlan_label = Column(String(100), nullable=True)
@@ -402,7 +409,32 @@ class Ticket(Base):
     )
 
     device = relationship("Device", back_populates="tickets")
+    ip_phone = relationship("IpPhone", back_populates="tickets")
     assigned_member = relationship("TeamMember", back_populates="tickets")
+    external_events = relationship(
+        "TicketExternalEvent",
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        order_by="TicketExternalEvent.updated_at.desc()",
+    )
+    diagnostic_snapshots = relationship(
+        "TicketDiagnosticSnapshot",
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        order_by="TicketDiagnosticSnapshot.created_at.desc()",
+    )
+    remediation_runs = relationship(
+        "TicketRemediationRun",
+        back_populates="ticket",
+        cascade="all, delete-orphan",
+        order_by="TicketRemediationRun.created_at.desc()",
+    )
+    feedback = relationship(
+        "TicketFeedback",
+        back_populates="ticket",
+        uselist=False,
+        cascade="all, delete-orphan",
+    )
 
     @property
     def assigned_name(self) -> Optional[str]:
@@ -544,11 +576,33 @@ class StaffUser(Base):
     id = Column(Integer, primary_key=True, index=True)
     username = Column(String(60), unique=True, nullable=False, index=True)
     full_name = Column(String(120), nullable=False)
-    role = Column(String(20), nullable=False, default="Technician")  # Admin, Technician
+    role = Column(String(32), nullable=False, default="viewer")  # admin, manager, technician, viewer
     password_hash = Column(Text, nullable=False)
     is_active = Column(Boolean, nullable=False, default=True)
     last_login_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class SecurityAuditLog(Base):
+    """Strictly append-only security audit trail for remote sessions, file transfers, and admin actions."""
+
+    __tablename__ = "security_audit_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    actor_user_id = Column(
+        Integer, ForeignKey("staff_users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    actor_username = Column(String(128), nullable=True)
+    actor_role = Column(String(32), nullable=True)
+    actor_ip = Column(String(45), nullable=True)
+    action = Column(String(64), nullable=False, index=True)
+    target_device_id = Column(Integer, nullable=True, index=True)
+    target_hostname = Column(String(128), nullable=True)
+    target_ip = Column(String(45), nullable=True)
+    resource_path = Column(String(512), nullable=True)
+    status = Column(String(16), nullable=False, default="success")
+    details = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
 
 class TeamMember(Base):
@@ -577,3 +631,151 @@ class TeamMember(Base):
         if parts:
             return parts[0][:2].upper()
         return "IT"
+
+
+class TicketExternalEvent(Base):
+    """External monitoring events (e.g. Zabbix) linked idempotently to NetTrack tickets."""
+
+    __tablename__ = "ticket_external_events"
+    __table_args__ = (
+        UniqueConstraint("source", "external_event_id", name="uq_external_event_source_id"),
+    )
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_id = Column(
+        Integer, ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source = Column(String(40), nullable=False, default="zabbix")
+    external_event_id = Column(String(120), nullable=False, index=True)
+    trigger_id = Column(String(120), nullable=True, index=True)
+    severity = Column(String(40), nullable=True)
+    event_status = Column(String(20), nullable=False, default="PROBLEM")
+    last_payload = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    ticket = relationship("Ticket", back_populates="external_events")
+
+
+class TicketDiagnosticSnapshot(Base):
+    """Point-in-time read-only diagnostic snapshot captured by endpoint WebSocket agents."""
+
+    __tablename__ = "ticket_diagnostic_snapshots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_id = Column(
+        Integer, ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    device_id = Column(
+        Integer, ForeignKey("devices.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    ip_phone_id = Column(
+        Integer, ForeignKey("ip_phones.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    captured_by = Column(String(40), nullable=False, default="agent_auto")
+    status = Column(String(20), nullable=False, default="pending")
+    cpu_percent = Column(Float, nullable=True)
+    ram_used_pct = Column(Float, nullable=True)
+    disk_free_gb = Column(Float, nullable=True)
+    uptime_seconds = Column(Integer, nullable=True)
+    ip_address = Column(String(45), nullable=True)
+    vlan_id = Column(Integer, nullable=True)
+    raw_snapshot = Column(JSON, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+    ticket = relationship("Ticket", back_populates="diagnostic_snapshots")
+    device = relationship("Device")
+
+
+class TicketRemediationRun(Base):
+    """Audited, strictly whitelisted automated remediation run on a ticket's linked device."""
+
+    __tablename__ = "ticket_remediation_runs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_id = Column(
+        Integer, ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    device_id = Column(
+        Integer, ForeignKey("devices.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    ip_phone_id = Column(
+        Integer, ForeignKey("ip_phones.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    requested_by_user_id = Column(
+        Integer, ForeignKey("staff_users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    requested_by_username = Column(String(128), nullable=False)
+    playbook_key = Column(String(64), nullable=False, index=True)
+    status = Column(String(16), nullable=False, default="pending")
+    output_summary = Column(Text, nullable=True)
+    exit_code = Column(Integer, nullable=True)
+    duration_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+    ticket = relationship("Ticket", back_populates="remediation_runs")
+    device = relationship("Device")
+
+
+class TicketFeedback(Base):
+    """Experience-Level Agreement (XLA) 1-5 star user satisfaction feedback per resolved ticket."""
+
+    __tablename__ = "ticket_feedback"
+
+    id = Column(Integer, primary_key=True, index=True)
+    ticket_id = Column(
+        Integer, ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False, unique=True, index=True
+    )
+    rating = Column(SmallInteger, nullable=False)
+    comment = Column(Text, nullable=True)
+    submitted_by = Column(String(128), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+    ticket = relationship("Ticket", back_populates="feedback")
+
+
+class IpPhone(Base):
+    """Dedicated VoIP / IP Phone asset inventory record separate from PC hardware tables."""
+
+    __tablename__ = "ip_phones"
+
+    id = Column(Integer, primary_key=True, index=True)
+    extension = Column(String(32), unique=True, nullable=False, index=True)
+    display_name = Column(String(128), nullable=False)
+    department = Column(String(128), nullable=True)
+    vendor = Column(String(64), nullable=True)
+    model = Column(String(64), nullable=True)
+    serial_number = Column(String(128), nullable=True)
+    mac_address = Column(String(32), nullable=False, index=True)
+    ip_address = Column(String(45), nullable=True, index=True)
+    voice_vlan = Column(String(32), nullable=True)
+    switch_name = Column(String(128), nullable=True)
+    switch_port = Column(String(64), nullable=True)
+    poe_status = Column(String(32), nullable=True, default="unknown")
+    registration_status = Column(String(32), nullable=False, default="unknown")
+    last_seen_at = Column(DateTime(timezone=True), nullable=True)
+    notes = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=utcnow, nullable=False)
+    updated_at = Column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False
+    )
+
+    tickets = relationship("Ticket", back_populates="ip_phone", order_by="Ticket.created_at.desc()")
+
+    @property
+    def summary_line(self) -> str:
+        parts = [f"Ext {self.extension} ({self.display_name})"]
+        vm = " ".join(p for p in [self.vendor, self.model] if p)
+        if vm:
+            parts.append(f"Model: {vm}")
+        if self.mac_address:
+            parts.append(f"MAC: {self.mac_address}")
+        if self.voice_vlan:
+            parts.append(f"Voice VLAN: {self.voice_vlan}")
+        if self.switch_name:
+            sw = f"{self.switch_name} {self.switch_port}".strip() if self.switch_port else self.switch_name
+            parts.append(f"Switch: {sw}")
+        return " | ".join(parts)

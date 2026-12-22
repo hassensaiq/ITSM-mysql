@@ -1,0 +1,1 @@
+"""Optional private/local Ollama AI summarization helper (disabled by default)."""

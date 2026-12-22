@@ -1,0 +1,619 @@
+{% extends "base.html" %}
+{% block title %}IP Phones Directory — ALSAIQ IT Solutions{% endblock %}
+
+{% block content %}
+<div class="space-y-5"
+     x-data="{
+       showFormModal: false,
+       showDetailModal: false,
+       showScanModal: false,
+       showCsvModal: false,
+       scanCidr: '10.24.0.0/24',
+       scanVlan: '12',
+       scanning: false,
+       scanError: '',
+       csvImporting: false,
+       csvError: '',
+       editingId: null,
+       saving: false,
+       formError: '',
+       detailPhone: null,
+       detailLoading: false,
+       form: {
+         extension: '',
+         display_name: '',
+         department: '',
+         vendor: '',
+         model: '',
+         serial_number: '',
+         mac_address: '',
+         ip_address: '',
+         voice_vlan: '',
+         switch_name: '',
+         switch_port: '',
+         poe_status: 'unknown',
+         registration_status: 'unknown',
+         notes: ''
+       },
+       openCreate() {
+         this.editingId = null;
+         this.formError = '';
+         this.form = {
+           extension: '',
+           display_name: '',
+           department: '',
+           vendor: '',
+           model: '',
+           serial_number: '',
+           mac_address: '',
+           ip_address: '',
+           voice_vlan: '',
+           switch_name: '',
+           switch_port: '',
+           poe_status: 'unknown',
+           registration_status: 'online',
+           notes: ''
+         };
+         this.showFormModal = true;
+       },
+       openEdit(p) {
+         this.editingId = p.id;
+         this.formError = '';
+         this.form = Object.assign({
+           extension: '',
+           display_name: '',
+           department: '',
+           vendor: '',
+           model: '',
+           serial_number: '',
+           mac_address: '',
+           ip_address: '',
+           voice_vlan: '',
+           switch_name: '',
+           switch_port: '',
+           poe_status: 'unknown',
+           registration_status: 'unknown',
+           notes: ''
+         }, p);
+         this.showFormModal = true;
+       },
+       async savePhone() {
+         this.saving = true;
+         this.formError = '';
+         const url = this.editingId ? ('/api/ip-phones/' + this.editingId) : '/api/ip-phones';
+         const method = this.editingId ? 'PUT' : 'POST';
+         try {
+           const resp = await fetch(url, {
+             method: method,
+             headers: { 'Content-Type': 'application/json' },
+             body: JSON.stringify(this.form)
+           });
+           const data = await resp.json().catch(() => ({}));
+           if (!resp.ok) {
+             this.formError = data.detail || ('Request failed (HTTP ' + resp.status + ')');
+             return;
+           }
+           window.location.href = '/ip-phones?msg=' + encodeURIComponent(this.editingId ? ('Updated Ext ' + data.extension) : ('Added Ext ' + data.extension));
+         } catch (err) {
+           this.formError = err.message || 'Failed to save IP phone.';
+         } finally {
+           this.saving = false;
+         }
+       },
+       async inspectPhone(id) {
+         this.detailLoading = true;
+         this.detailPhone = null;
+         this.showDetailModal = true;
+         try {
+           const resp = await fetch('/api/ip-phones/' + id);
+           if (resp.ok) {
+             this.detailPhone = await resp.json();
+           }
+         } finally {
+           this.detailLoading = false;
+           this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+         }
+       },
+       async deletePhone(id, ext) {
+         if (!confirm('Delete IP phone Ext ' + ext + '? Linked tickets will keep their text details with ip_phone_id cleared.')) return;
+         const resp = await fetch('/api/ip-phones/' + id, { method: 'DELETE' });
+         if (resp.ok) {
+           window.location.href = '/ip-phones?msg=' + encodeURIComponent('Deleted Ext ' + ext);
+         } else {
+           const d = await resp.json().catch(() => ({}));
+           addToast(d.detail || 'Delete failed', 'error');
+         }
+       },
+       async runVoiceScan() {
+         this.scanning = true;
+         this.scanError = '';
+         try {
+           const resp = await fetch('/api/ip-phones/scan', {
+             method: 'POST',
+             headers: { 'Content-Type': 'application/json' },
+             body: JSON.stringify({ subnet_cidr: this.scanCidr, voice_vlan: this.scanVlan })
+           });
+           const d = await resp.json().catch(() => ({}));
+           if (!resp.ok) {
+             this.scanError = d.detail || ('Scan failed (HTTP ' + resp.status + ')');
+             return;
+           }
+           const summary = 'Voice scan complete: ' + d.discovered_total + ' live phone(s) (' + d.created + ' added, ' + d.updated_online + ' updated online, ' + d.marked_offline + ' offline).';
+           window.location.href = '/ip-phones?msg=' + encodeURIComponent(summary);
+         } catch (e) {
+           this.scanError = e.message || 'Voice subnet scan failed.';
+         } finally {
+           this.scanning = false;
+         }
+       },
+       async uploadPhoneCsv() {
+         const fileInput = this.$refs.csvFileInput;
+         if (!fileInput || !fileInput.files || !fileInput.files.length) {
+           this.csvError = 'Please select a CSV file to import.';
+           return;
+         }
+         this.csvImporting = true;
+         this.csvError = '';
+         const fd = new FormData();
+         fd.append('file', fileInput.files[0]);
+         try {
+           const resp = await fetch('/api/ip-phones/import-csv', { method: 'POST', body: fd });
+           const d = await resp.json().catch(() => ({}));
+           if (!resp.ok) {
+             this.csvError = d.detail || ('Import failed (HTTP ' + resp.status + ')');
+             return;
+           }
+           const summary = 'Imported CSV: ' + d.created + ' created, ' + d.updated + ' updated, ' + d.skipped + ' skipped.';
+           window.location.href = '/ip-phones?msg=' + encodeURIComponent(summary);
+         } catch (e) {
+           this.csvError = e.message || 'CSV import failed.';
+         } finally {
+           this.csvImporting = false;
+         }
+       }
+     }">
+
+  <!-- Command Header -->
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b nt-divider">
+    <div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h1 class="text-xl font-bold tracking-tight">IP Phones Directory</h1>
+        <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium"
+              style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
+          <i data-lucide="phone-call" class="w-3 h-3"></i>
+          {{ online_phones }} / {{ total_phones }} Online
+        </span>
+      </div>
+      <p class="text-xs nt-muted mt-0.5">
+        First-class VoIP asset tracking with extension, MAC, Voice VLAN, switch PoE port, and direct ticket linking.
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 self-start">
+      <button type="button" @click="scanError = ''; showScanModal = true" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="radar" class="w-3.5 h-3.5"></i>
+        Scan Voice Subnet
+      </button>
+      <button type="button" @click="csvError = ''; showCsvModal = true" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+        Import CSV
+      </button>
+      <a href="/api/ip-phones/export?q={{ filters.q | urlencode }}&department={{ filters.department | urlencode }}&voice_vlan={{ filters.voice_vlan | urlencode }}&switch_name={{ filters.switch_name | urlencode }}&registration_status={{ filters.registration_status | urlencode }}"
+         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+        Export CSV
+      </a>
+      <button type="button" @click="openCreate()" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+        <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+        Add IP Phone
+      </button>
+    </div>
+  </div>
+
+  <!-- Search & Filter Bar -->
+  <form method="get" action="/ip-phones" class="nt-card nt-glass p-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 items-end">
+    <div class="lg:col-span-2">
+      <label class="block text-[10px] font-semibold uppercase tracking-wider nt-subtle-text mb-1">Search</label>
+      <div class="relative">
+        <i data-lucide="search" class="w-3.5 h-3.5 nt-subtle-text absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="text" name="q" value="{{ filters.q }}" placeholder="Ext, name, MAC, or IP..."
+               class="w-full pl-8 pr-2.5 py-1.5 text-xs nt-input" />
+      </div>
+    </div>
+
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider nt-subtle-text mb-1">Department</label>
+      <select name="department" onchange="this.form.submit()" class="w-full px-2.5 py-1.5 text-xs nt-input">
+        <option value="">All Departments</option>
+        {% for d in departments %}
+          <option value="{{ d }}" {{ 'selected' if filters.department == d else '' }}>{{ d }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider nt-subtle-text mb-1">Voice VLAN</label>
+      <select name="voice_vlan" onchange="this.form.submit()" class="w-full px-2.5 py-1.5 text-xs nt-input">
+        <option value="">All VLANs</option>
+        {% for v in voice_vlans %}
+          <option value="{{ v }}" {{ 'selected' if filters.voice_vlan == v else '' }}>{{ v }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <label class="block text-[10px] font-semibold uppercase tracking-wider nt-subtle-text mb-1">Switch</label>
+      <select name="switch_name" onchange="this.form.submit()" class="w-full px-2.5 py-1.5 text-xs nt-input">
+        <option value="">All Switches</option>
+        {% for sw in switches %}
+          <option value="{{ sw }}" {{ 'selected' if filters.switch_name == sw else '' }}>{{ sw }}</option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="flex items-end gap-1.5">
+      <div class="flex-1">
+        <label class="block text-[10px] font-semibold uppercase tracking-wider nt-subtle-text mb-1">Status</label>
+        <select name="registration_status" onchange="this.form.submit()" class="w-full px-2 py-1.5 text-xs nt-input">
+          <option value="">All</option>
+          <option value="online" {{ 'selected' if filters.registration_status == 'online' else '' }}>online</option>
+          <option value="offline" {{ 'selected' if filters.registration_status == 'offline' else '' }}>offline</option>
+          <option value="unregistered" {{ 'selected' if filters.registration_status == 'unregistered' else '' }}>unregistered</option>
+          <option value="unknown" {{ 'selected' if filters.registration_status == 'unknown' else '' }}>unknown</option>
+        </select>
+      </div>
+      <button type="submit" class="px-2.5 py-1.5 text-xs nt-btn-secondary">Filter</button>
+      {% if filters.q or filters.department or filters.voice_vlan or filters.switch_name or filters.registration_status %}
+        <a href="/ip-phones" class="px-2 py-1.5 text-xs nt-btn-secondary" title="Clear Filters">✕</a>
+      {% endif %}
+    </div>
+  </form>
+
+  <!-- IP Phones Table -->
+  <div class="nt-card nt-glass overflow-hidden">
+    <div class="px-4 py-2.5 border-b nt-divider flex items-center justify-between text-xs" style="background-color: var(--nt-subtle);">
+      <span class="nt-muted">Showing <strong style="color: var(--nt-text);">{{ phones | length }}</strong> IP phone(s)</span>
+      <span class="font-mono text-[11px] nt-subtle-text">VoIP Asset Registry</span>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="min-w-full text-xs">
+        <thead class="nt-thead">
+          <tr>
+            <th class="px-3 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Extension</th>
+            <th class="px-3 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">User / Dept</th>
+            <th class="px-3 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Model &amp; MAC</th>
+            <th class="px-3 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">IP / Voice VLAN</th>
+            <th class="px-3 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Switch &amp; Port</th>
+            <th class="px-3 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Status</th>
+            <th class="px-3 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Actions</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y nt-divider">
+          {% for p in phones %}
+          <tr class="nt-row-hover align-middle">
+            <td class="px-3 py-2.5 whitespace-nowrap">
+              <button type="button" @click="inspectPhone({{ p.id }})"
+                      class="font-mono text-sm font-bold hover:underline tabular-nums"
+                      style="color: var(--nt-accent-text);">
+                Ext {{ p.extension }}
+              </button>
+            </td>
+            <td class="px-3 py-2.5">
+              <div class="font-semibold text-xs">{{ p.display_name }}</div>
+              <div class="text-[11px] nt-muted">{{ p.department or 'Unassigned Dept' }}</div>
+            </td>
+            <td class="px-3 py-2.5">
+              <div class="font-medium text-xs">{{ (p.vendor ~ ' ' ~ (p.model or '')) | trim if (p.vendor or p.model) else 'IP Phone' }}</div>
+              <div class="font-mono text-[11px] nt-subtle-text">{{ p.mac_address }}</div>
+            </td>
+            <td class="px-3 py-2.5 whitespace-nowrap">
+              <div class="font-mono text-xs">{{ p.ip_address or '—' }}</div>
+              {% if p.voice_vlan %}
+                <span class="inline-block mt-0.5 px-1.5 py-0.2 rounded font-mono text-[10px]"
+                      style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">
+                  VLAN {{ p.voice_vlan }}
+                </span>
+              {% endif %}
+            </td>
+            <td class="px-3 py-2.5">
+              <div class="font-mono text-xs">{{ p.switch_name or '—' }}{% if p.switch_port %} • {{ p.switch_port }}{% endif %}</div>
+              {% if p.poe_status %}
+                <div class="text-[10px] nt-subtle-text">PoE: <span class="font-mono font-semibold">{{ p.poe_status }}</span></div>
+              {% endif %}
+            </td>
+            <td class="px-3 py-2.5 whitespace-nowrap">
+              <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold uppercase"
+                    style="{{ 'background-color: var(--nt-ok-bg); color: var(--nt-ok);' if p.registration_status == 'online' else 'background-color: var(--nt-err-bg); color: var(--nt-err);' if p.registration_status == 'offline' else 'background-color: var(--nt-warn-bg); color: var(--nt-warn);' if p.registration_status == 'unregistered' else 'background-color: var(--nt-hover); color: var(--nt-text-2);' }}">
+                {{ p.registration_status }}
+              </span>
+            </td>
+            <td class="px-3 py-2.5 whitespace-nowrap text-right">
+              <div class="inline-flex items-center gap-1.5">
+                <a href="/tickets?raise_for_phone={{ p.id }}"
+                   class="inline-flex items-center gap-1 px-2 py-1 text-[11px] nt-btn-primary"
+                   title="Open Support Ticket for Ext {{ p.extension }}">
+                  <i data-lucide="ticket" class="w-3 h-3"></i> Open Ticket
+                </a>
+                <button type="button" @click="inspectPhone({{ p.id }})"
+                        class="px-2 py-1 text-[11px] nt-btn-secondary">History</button>
+                <button type="button"
+                        @click='openEdit({
+                          id: {{ p.id }},
+                          extension: {{ p.extension | tojson }},
+                          display_name: {{ p.display_name | tojson }},
+                          department: {{ (p.department or "") | tojson }},
+                          vendor: {{ (p.vendor or "") | tojson }},
+                          model: {{ (p.model or "") | tojson }},
+                          serial_number: {{ (p.serial_number or "") | tojson }},
+                          mac_address: {{ p.mac_address | tojson }},
+                          ip_address: {{ (p.ip_address or "") | tojson }},
+                          voice_vlan: {{ (p.voice_vlan or "") | tojson }},
+                          switch_name: {{ (p.switch_name or "") | tojson }},
+                          switch_port: {{ (p.switch_port or "") | tojson }},
+                          poe_status: {{ (p.poe_status or "unknown") | tojson }},
+                          registration_status: {{ (p.registration_status or "unknown") | tojson }},
+                          notes: {{ (p.notes or "") | tojson }}
+                        })'
+                        class="px-2 py-1 text-[11px] nt-btn-secondary">Edit</button>
+                {% if is_admin_role is not defined or is_admin_role %}
+                  <button type="button" @click='deletePhone({{ p.id }}, {{ p.extension | tojson }})'
+                          class="px-2 py-1 text-[11px] nt-btn-danger">Del</button>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="7" class="px-4 py-10 text-center text-xs nt-muted">
+              No IP phones match your filter yet. Click <strong>Add IP Phone</strong> to register your first desk extension.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Add / Edit IP Phone Modal -->
+  <div x-show="showFormModal" x-cloak class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div @click.away="showFormModal = false" class="nt-card nt-glass shadow-2xl max-w-xl w-full p-5 max-h-[92vh] overflow-y-auto space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b nt-divider">
+        <h3 class="text-base font-bold" x-text="editingId ? ('Edit IP Phone — Ext ' + form.extension) : 'Register New IP Phone'"></h3>
+        <button type="button" @click="showFormModal = false" class="p-1.5 nt-btn-secondary">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <template x-if="formError">
+        <div class="p-2.5 rounded text-xs font-medium" style="background-color: var(--nt-err-bg); color: var(--nt-err);" x-text="formError"></div>
+      </template>
+
+      <form @submit.prevent="savePhone()" class="space-y-3 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">Extension *</label>
+            <input type="text" required x-model="form.extension" placeholder="e.g. 105" class="w-full px-2.5 py-1.5 font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">Display Name (User / Desk) *</label>
+            <input type="text" required x-model="form.display_name" placeholder="e.g. ER Reception Desk" class="w-full px-2.5 py-1.5 nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">Department</label>
+            <input type="text" x-model="form.department" placeholder="e.g. Reception" class="w-full px-2.5 py-1.5 nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">MAC Address *</label>
+            <input type="text" required x-model="form.mac_address" placeholder="AA:BB:CC:DD:EE:FF" class="w-full px-2.5 py-1.5 font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">Vendor</label>
+            <input type="text" x-model="form.vendor" placeholder="Cisco / Yealink / Grandstream / Avaya" class="w-full px-2.5 py-1.5 nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">Model</label>
+            <input type="text" x-model="form.model" placeholder="e.g. CP-7841 / T46U" class="w-full px-2.5 py-1.5 nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">Serial Number</label>
+            <input type="text" x-model="form.serial_number" placeholder="Optional serial" class="w-full px-2.5 py-1.5 font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">IP Address</label>
+            <input type="text" x-model="form.ip_address" placeholder="e.g. 192.168.50.25" class="w-full px-2.5 py-1.5 font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">Voice VLAN</label>
+            <input type="text" x-model="form.voice_vlan" placeholder="e.g. 50" class="w-full px-2.5 py-1.5 font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">Switch Name</label>
+            <input type="text" x-model="form.switch_name" placeholder="e.g. SW-CORE-01" class="w-full px-2.5 py-1.5 font-mono nt-input" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-medium nt-muted mb-1">Switch Port</label>
+            <input type="text" x-model="form.switch_port" placeholder="e.g. Gi1/0/14" class="w-full px-2.5 py-1.5 font-mono nt-input" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-medium nt-muted mb-1">PoE Status</label>
+              <select x-model="form.poe_status" class="w-full px-2 py-1.5 nt-input">
+                <option value="up">up</option>
+                <option value="down">down</option>
+                <option value="unknown">unknown</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-medium nt-muted mb-1">Registration</label>
+              <select x-model="form.registration_status" class="w-full px-2 py-1.5 nt-input">
+                <option value="online">online</option>
+                <option value="offline">offline</option>
+                <option value="unregistered">unregistered</option>
+                <option value="unknown">unknown</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[11px] font-medium nt-muted mb-1">Notes</label>
+          <textarea rows="2" x-model="form.notes" placeholder="Optional patch panel / desk / SIP trunk notes..." class="w-full px-2.5 py-1.5 nt-input"></textarea>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="showFormModal = false" class="px-3.5 py-1.5 nt-btn-secondary">Cancel</button>
+          <button type="submit" :disabled="saving" class="px-3.5 py-1.5 nt-btn-primary">
+            <span x-text="saving ? 'Saving...' : (editingId ? 'Save Changes' : 'Create IP Phone')"></span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- IP Phone Detail + Linked Ticket History Modal -->
+  <div x-show="showDetailModal" x-cloak class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div @click.away="showDetailModal = false" class="nt-card nt-glass shadow-2xl max-w-xl w-full p-5 max-h-[90vh] overflow-y-auto space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b nt-divider">
+        <h3 class="text-base font-bold" x-text="detailPhone ? ('Ext ' + detailPhone.extension + ' — ' + detailPhone.display_name) : 'IP Phone Details'"></h3>
+        <button type="button" @click="showDetailModal = false" class="p-1.5 nt-btn-secondary">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <template x-if="detailLoading">
+        <div class="text-xs nt-muted py-4">Loading IP phone details and linked ticket history...</div>
+      </template>
+
+      <template x-if="!detailLoading && detailPhone">
+        <div class="space-y-4 text-xs">
+          <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 rounded-md border nt-divider p-3" style="background-color: var(--nt-subtle);">
+            <div>
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Vendor / Model</div>
+              <div class="font-semibold mt-0.5" x-text="((detailPhone.vendor || '') + ' ' + (detailPhone.model || '')).trim() || '—'"></div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">MAC Address</div>
+              <div class="font-mono font-semibold mt-0.5" x-text="detailPhone.mac_address"></div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">IP / Voice VLAN</div>
+              <div class="font-mono font-semibold mt-0.5" x-text="(detailPhone.ip_address || '—') + (detailPhone.voice_vlan ? ' / V' + detailPhone.voice_vlan : '')"></div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Switch &amp; Port</div>
+              <div class="font-mono font-semibold mt-0.5" x-text="(detailPhone.switch_name || '—') + (detailPhone.switch_port ? ' ' + detailPhone.switch_port : '')"></div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">PoE / Registration</div>
+              <div class="font-mono font-semibold mt-0.5" x-text="(detailPhone.poe_status || 'unknown') + ' / ' + detailPhone.registration_status"></div>
+            </div>
+            <div>
+              <div class="text-[10px] uppercase tracking-wider nt-subtle-text">Department</div>
+              <div class="font-semibold mt-0.5" x-text="detailPhone.department || '—'"></div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <div class="text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Recent Linked Tickets</div>
+              <a :href="'/tickets?raise_for_phone=' + detailPhone.id" class="text-[11px] font-semibold hover:underline" style="color: var(--nt-accent-text);">
+                + Open Ticket for Ext <span x-text="detailPhone.extension"></span>
+              </a>
+            </div>
+            <template x-if="!detailPhone.recent_tickets || !detailPhone.recent_tickets.length">
+              <div class="p-3 rounded border nt-divider nt-muted" style="background-color: var(--nt-subtle);">No tickets linked to this IP phone yet.</div>
+            </template>
+            <div class="rounded border nt-divider divide-y nt-divider" style="background-color: var(--nt-subtle);" x-show="detailPhone.recent_tickets && detailPhone.recent_tickets.length">
+              <template x-for="t in detailPhone.recent_tickets" :key="t.id">
+                <div class="px-3 py-2 flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <span class="font-mono font-semibold" style="color: var(--nt-accent-text);" x-text="t.ticket_code"></span>
+                    <span class="font-medium ml-1.5" x-text="t.title"></span>
+                    <div class="text-[10px] nt-subtle-text mt-0.5" x-text="t.category + ' • ' + t.priority + ' • ' + (t.requester || 'IT Admin')"></div>
+                  </div>
+                  <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold whitespace-nowrap"
+                        style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);"
+                        x-text="t.status"></span>
+                </div>
+              </template>
+            </div>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  <!-- Scan Voice Subnet Modal -->
+  <div x-show="showScanModal" x-cloak class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div @click.away="showScanModal = false" class="nt-card nt-glass shadow-2xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b nt-divider">
+        <h3 class="text-base font-bold">Scan Voice Subnet</h3>
+        <button type="button" @click="showScanModal = false" class="p-1.5 nt-btn-secondary">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <p class="text-xs nt-muted">
+        Read-only discovery of VoIP handsets (Alcatel-Lucent, Yealink, Cisco, Grandstream, SIP) without modifying switch configs. Existing phones in the subnet are updated to <span class="font-mono">online</span> / <span class="font-mono">offline</span> while keeping their assigned extensions.
+      </p>
+      <template x-if="scanError">
+        <div class="p-2.5 rounded text-xs font-medium" style="background-color: var(--nt-err-bg); color: var(--nt-err);" x-text="scanError"></div>
+      </template>
+      <form @submit.prevent="runVoiceScan()" class="space-y-3 text-xs">
+        <div>
+          <label class="block text-[11px] font-medium nt-muted mb-1">Voice Subnet CIDR *</label>
+          <input type="text" required x-model="scanCidr" placeholder="10.24.0.0/24" class="w-full px-2.5 py-1.5 font-mono nt-input" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-medium nt-muted mb-1">Voice VLAN Tag</label>
+          <input type="text" x-model="scanVlan" placeholder="12" class="w-full px-2.5 py-1.5 font-mono nt-input" />
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" @click="showScanModal = false" class="px-3.5 py-1.5 nt-btn-secondary">Cancel</button>
+          <button type="submit" :disabled="scanning" class="px-3.5 py-1.5 nt-btn-primary">
+            <span x-text="scanning ? 'Scanning subnet...' : 'Start Scan'"></span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Import CSV Modal -->
+  <div x-show="showCsvModal" x-cloak class="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div @click.away="showCsvModal = false" class="nt-card nt-glass shadow-2xl max-w-md w-full p-5 space-y-4">
+      <div class="flex items-center justify-between pb-3 border-b nt-divider">
+        <h3 class="text-base font-bold">Import IP Phones CSV</h3>
+        <button type="button" @click="showCsvModal = false" class="p-1.5 nt-btn-secondary">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <p class="text-xs nt-muted">
+        Upload an export from your OmniPCX / VoIP PBX to populate or update real extensions, user names, MACs, and switch ports (matched by <span class="font-mono">extension</span>, <span class="font-mono">mac_address</span>, or <span class="font-mono">ip_address</span>).
+      </p>
+      <div class="rounded border nt-divider p-2.5 text-[11px] font-mono nt-subtle-text" style="background-color: var(--nt-subtle);">
+        extension,display_name,department,vendor,model,mac_address,ip_address,voice_vlan,switch_name,switch_port
+      </div>
+      <template x-if="csvError">
+        <div class="p-2.5 rounded text-xs font-medium" style="background-color: var(--nt-err-bg); color: var(--nt-err);" x-text="csvError"></div>
+      </template>
+      <form @submit.prevent="uploadPhoneCsv()" class="space-y-3 text-xs">
+        <div>
+          <label class="block text-[11px] font-medium nt-muted mb-1">CSV File *</label>
+          <input type="file" x-ref="csvFileInput" accept=".csv,text/csv" required class="w-full px-2 py-1.5 nt-input" />
+        </div>
+        <div class="flex items-center justify-between pt-2">
+          <a href="/api/ip-phones/export" class="text-[11px] font-medium hover:underline" style="color: var(--nt-accent-text);">
+            Download Current CSV as Template
+          </a>
+          <div class="flex gap-2">
+            <button type="button" @click="showCsvModal = false" class="px-3.5 py-1.5 nt-btn-secondary">Cancel</button>
+            <button type="submit" :disabled="csvImporting" class="px-3.5 py-1.5 nt-btn-primary">
+              <span x-text="csvImporting ? 'Importing...' : 'Upload & Import'"></span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

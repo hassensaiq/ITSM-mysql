@@ -8,6 +8,24 @@
   showSpecsModal: false,
   showCmdModal: false,
   showRdpModal: false,
+  syncingPorts: false,
+  async syncSwitchPorts() {
+    this.syncingPorts = true;
+    try {
+      const resp = await fetch('/api/devices/sync-switch-ports', { method: 'POST' });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        addToast(data.detail || ('Port sync failed (HTTP ' + resp.status + ')'), 'error');
+        return;
+      }
+      const msg = 'Switch port sync: ' + (data.switches_scanned || 0) + ' switch(es) scanned, ' + (data.devices_matched || 0) + ' device(s) mapped (' + (data.unmatched_count || 0) + ' unmatched).';
+      window.location.href = '/devices?msg=' + encodeURIComponent(msg);
+    } catch (e) {
+      addToast(e.message || 'Switch port sync failed.', 'error');
+    } finally {
+      this.syncingPorts = false;
+    }
+  },
   specsDev: { id: '', hostname: '', ip: '', admin_user: '', has_creds: false },
   cmdDev: { id: '', hostname: '', ip: '', device_type: 'PC', command: 'hostname; ipconfig /all' },
   rdpDev: { id: '', hostname: '', ip: '', admin_user: '' },
@@ -44,6 +62,13 @@
           <i data-lucide="git-merge" class="w-3.5 h-3.5"></i> Merge {{ duplicate_host_groups }} Duplicate(s)
         </button>
       </form>
+      {% endif %}
+      {% if current_user_role is not defined or current_user_role in ['admin', 'manager', 'technician'] %}
+      <button type="button" @click="syncSwitchPorts()" :disabled="syncingPorts"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="network" class="w-3.5 h-3.5"></i>
+        <span x-text="syncingPorts ? 'Syncing Ports...' : 'Sync Switch Ports'"></span>
+      </button>
       {% endif %}
       <a href="/devices/export?vlan_id={{ selected_vlan_id or '' }}&device_type={{ selected_type }}&status={{ selected_status }}&q={{ q | urlencode }}"
          @click="addToast('Exporting 14-column workbook (.xlsx)...', 'info')"
@@ -99,7 +124,7 @@
     <input type="hidden" name="view" value="{{ view_mode }}" />
     <div class="relative flex-1 min-w-[200px]">
       <i data-lucide="search" class="w-3.5 h-3.5 nt-subtle-text absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
-      <input type="text" name="q" value="{{ q }}" placeholder="Filter hostname, IP, MAC, OS, vendor, serial, model, user..."
+      <input type="text" name="q" value="{{ q }}" placeholder="Filter hostname, IP, MAC, switch/port, OS, vendor, serial, model, user..."
              class="w-full pl-8 pr-3 py-1.5 text-xs nt-input" />
     </div>
     <select name="vlan_id" onchange="this.form.submit()" class="px-2.5 py-1.5 text-xs nt-input">
@@ -141,6 +166,7 @@
             <th class="px-3 py-2.5 text-left font-semibold uppercase tracking-wider nt-subtle-text">RAM (GB)</th>
             <th class="px-3 py-2.5 text-left font-semibold uppercase tracking-wider nt-subtle-text">Storage (GB)</th>
             <th class="px-3 py-2.5 text-left font-semibold uppercase tracking-wider nt-subtle-text">Last Logged-in User</th>
+            <th class="px-3 py-2.5 text-left font-semibold uppercase tracking-wider nt-subtle-text">Switch / Port</th>
             <th class="px-3 py-2.5 text-left font-semibold uppercase tracking-wider nt-subtle-text">Status</th>
             <th class="px-3 py-2.5 text-left font-semibold uppercase tracking-wider nt-subtle-text">Last Scanned</th>
           </tr>
@@ -172,6 +198,15 @@
               {% else %}—{% endif %}
             </td>
             <td class="px-3 py-2 font-mono">{{ d.logged_in_user or '—' }}</td>
+            <td class="px-3 py-2 font-mono"
+                title="{{ ('Port last seen: ' ~ d.port_last_seen_at.strftime('%Y-%m-%d %H:%M UTC')) if d.port_last_seen_at else 'No port mapped yet' }}">
+              {% if d.switch_name or d.switch_port %}
+                <span style="color: var(--nt-accent-text);">{{ d.switch_name or 'Switch' }} — {{ d.switch_port or '—' }}</span>
+                {% if d.switch_vlan %}<span class="nt-subtle-text"> (V{{ d.switch_vlan }})</span>{% endif %}
+              {% else %}
+                <span class="nt-subtle-text">—</span>
+              {% endif %}
+            </td>
             <td class="px-3 py-2">
               {% if d.status == 'Online' %}
                 <span class="px-1.5 py-0.5 rounded font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">Online</span>
@@ -188,7 +223,7 @@
           </tr>
           {% else %}
           <tr>
-            <td colspan="14" class="px-4 py-10 text-center text-xs nt-muted">No devices match the selected filters.</td>
+            <td colspan="15" class="px-4 py-10 text-center text-xs nt-muted">No devices match the selected filters.</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -203,6 +238,7 @@
         <thead class="nt-thead">
           <tr>
             <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Asset &amp; Network</th>
+            <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Switch / Port</th>
             <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Hardware &amp; OS Specs</th>
             <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Status / Probe</th>
             <th class="px-4 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Direct Connect &amp; Scan</th>
@@ -250,8 +286,23 @@
               <div class="text-[11px] nt-muted mt-0.5">
                 {{ ('VLAN ' ~ d.vlan.vlan_id ~ ' (' ~ d.vlan.name ~ ')') if d.vlan else 'No VLAN' }}
                 {% if d.department_location %} • {{ d.department_location }}{% endif %}
-                {% if d.switch_port %} • <span class="font-mono" style="color: var(--nt-accent-text);">{{ d.switch_name or 'SW' }} {{ d.switch_port }}</span>{% endif %}
               </div>
+            </td>
+
+            <td class="px-4 py-3 whitespace-nowrap">
+              {% if d.switch_name or d.switch_port %}
+                <div class="font-mono text-xs font-semibold"
+                     style="color: var(--nt-accent-text);"
+                     title="{{ ('Port last seen: ' ~ d.port_last_seen_at.strftime('%Y-%m-%d %H:%M UTC')) if d.port_last_seen_at else 'Manually or automatically mapped' }}">
+                  {{ d.switch_name or 'Switch' }} — {{ d.switch_port or '—' }}
+                </div>
+                <div class="text-[10px] nt-subtle-text mt-0.5">
+                  {% if d.switch_vlan %}VLAN {{ d.switch_vlan }}{% endif %}
+                  {% if d.port_last_seen_at %}{% if d.switch_vlan %} • {% endif %}{{ d.port_last_seen_at.strftime('%m-%d %H:%M UTC') }}{% endif %}
+                </div>
+              {% else %}
+                <span class="text-[11px] nt-subtle-text">Not mapped</span>
+              {% endif %}
             </td>
 
             <td class="px-4 py-3 max-w-sm">
@@ -472,7 +523,7 @@
           </tr>
           {% else %}
           <tr>
-            <td colspan="5" class="px-4 py-10 text-center text-xs nt-muted">No devices match the selected filters.</td>
+            <td colspan="6" class="px-4 py-10 text-center text-xs nt-muted">No devices match the selected filters.</td>
           </tr>
           {% endfor %}
         </tbody>

@@ -133,7 +133,13 @@
         {% else %}
           <span style="color: var(--nt-ok);">No urgent alerts</span>
         {% endif %}
-        <a href="/settings" class="text-[11px] nt-subtle-text hover:underline">Deploy Agent →</a>
+        {% if xla_summary is defined and xla_summary.average_rating is not none %}
+          <span class="font-mono text-[11px] font-semibold" style="color: var(--nt-warn);" title="30-day average XLA rating ({{ xla_summary.total_responses }} response(s))">
+            ★ {{ xla_summary.average_rating }}/5 ({{ xla_summary.total_responses }})
+          </span>
+        {% else %}
+          <span class="text-[11px] nt-subtle-text" title="30-day Experience-Level Agreement rating">XLA: —</span>
+        {% endif %}
       </div>
     </div>
   </div>
