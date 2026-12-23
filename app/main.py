@@ -344,6 +344,67 @@ def _seed_default_team(db: Session) -> None:
     seed_team_members(db)
 
 
+_CRITICAL_OFFLINE_STREAK: Dict[int, int] = {}
+_CRITICAL_ALERTED_IDS: set[int] = set()
+_CRITICAL_FIXED_IPS = ("10.24.0.1", "10.24.0.2")
+
+
+def _check_critical_device_alerts(debounce_sweeps: int = 2) -> int:
+    """Fire debounced critical-down alerts after `debounce_sweeps` consecutive Offline scans."""
+    db = SessionLocal()
+    fired = 0
+    try:
+        settings = _get_settings(db)
+        crit_devices = (
+            db.query(Device)
+            .filter(
+                or_(
+                    Device.device_type.in_(["Switch", "Server"]),
+                    Device.ip_address.in_(_CRITICAL_FIXED_IPS),
+                )
+            )
+            .all()
+        )
+        for dev in crit_devices:
+            if dev.status == "Offline":
+                streak = _CRITICAL_OFFLINE_STREAK.get(dev.id, 0) + 1
+                _CRITICAL_OFFLINE_STREAK[dev.id] = streak
+                if streak == debounce_sweeps and dev.id not in _CRITICAL_ALERTED_IDS:
+                    _CRITICAL_ALERTED_IDS.add(dev.id)
+                    msg = (
+                        f"{dev.device_type} {dev.hostname} ({dev.ip_address}) has been Offline "
+                        f"for {debounce_sweeps} consecutive scheduled scans."
+                    )
+                    _log_device_event(db, dev, "status", "critical", msg)
+                    fire_alert_background(
+                        settings,
+                        f"CRITICAL DOWN: {dev.hostname} ({dev.ip_address})",
+                        msg,
+                        severity="critical",
+                        alert_key=f"crit_down_{dev.id}",
+                    )
+                    fired += 1
+            elif dev.status == "Online":
+                _CRITICAL_OFFLINE_STREAK[dev.id] = 0
+                if dev.id in _CRITICAL_ALERTED_IDS:
+                    _CRITICAL_ALERTED_IDS.discard(dev.id)
+                    rec_msg = f"{dev.device_type} {dev.hostname} ({dev.ip_address}) is back Online."
+                    _log_device_event(db, dev, "status", "info", rec_msg)
+                    fire_alert_background(
+                        settings,
+                        f"RECOVERED: {dev.hostname} ({dev.ip_address})",
+                        rec_msg,
+                        severity="ok",
+                        alert_key=f"crit_up_{dev.id}",
+                    )
+        db.commit()
+    except Exception:
+        db.rollback()
+    finally:
+        db.close()
+    return fired
+
+
 async def _auto_scan_scheduler():
     """Background scheduled sweep across all VLANs based on Settings auto_scan_interval_minutes."""
     while True:
@@ -384,6 +445,7 @@ async def _auto_scan_scheduler():
                 SCAN_JOBS[ALL_VLANS_JOB_KEY] = job
                 try:
                     res = await _execute_all_vlans_scan("", "", do_deep, job=job)
+                    await asyncio.to_thread(_check_critical_device_alerts, 2)
                     AUTO_SCAN_STATE["last_run_at"] = _utcnow().strftime("%Y-%m-%d %H:%M UTC")
                     AUTO_SCAN_STATE["last_summary"] = res.get("summary", "Auto-scan complete.")
                 finally:
