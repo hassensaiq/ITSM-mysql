@@ -36,7 +36,7 @@ from app.database import (
     mask_database_url,
 )
 
-# Strict foreign-key dependency order covering all 9 tables
+# Strict foreign-key dependency order covering all 15 NetTrack tables
 MIGRATION_TABLE_ORDER: List[str] = [
     "app_settings",
     "staff_users",
@@ -45,8 +45,14 @@ MIGRATION_TABLE_ORDER: List[str] = [
     "vlans",
     "ip_addresses",
     "devices",
+    "ip_phones",
     "tickets",
     "device_events",
+    "ticket_external_events",
+    "ticket_diagnostic_snapshots",
+    "ticket_remediation_runs",
+    "ticket_feedback",
+    "security_audit_logs",
 ]
 
 
@@ -66,7 +72,7 @@ def migrate_sqlite_to_target(
     truncate: bool = False,
     batch_size: int = 250,
 ) -> Dict[str, int]:
-    """Copy all 9 NetTrack tables from SQLite into the target database in FK order.
+    """Copy all 15 NetTrack tables from SQLite into the target database in FK order.
 
     Never reads, modifies, or deletes `.fernet.key`.
     """
@@ -80,7 +86,7 @@ def migrate_sqlite_to_target(
     target_is_mysql = is_mysql_url(target_url)
 
     try:
-        # Ensure all 9 target tables & latest columns exist
+        # Ensure all 15 target tables & latest columns exist
         ensure_schema(dst_engine)
 
         src_insp = inspect(src_engine)
