@@ -87,9 +87,12 @@ def main() -> int:
 
         def _push(job):
             dev_id, hostname, ip_addr, dom, creds = job
-            ok, detail = push_remote_agent_sync(
-                ip_addr, creds, ps1_content, hostname_hint=hostname, domain_hint=dom
-            )
+            try:
+                ok, detail = push_remote_agent_sync(
+                    ip_addr, creds, ps1_content, hostname_hint=hostname, domain_hint=dom
+                )
+            except Exception as exc:
+                ok, detail = False, f"{type(exc).__name__}: {exc}"
             return dev_id, hostname, ip_addr, ok, detail
 
         with ThreadPoolExecutor(max_workers=max(1, min(args.workers, 8))) as pool:

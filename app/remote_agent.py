@@ -1282,10 +1282,16 @@ def push_remote_agent_sync(
             tmp_xml = Path(tf.name)
 
         share_root = f"\\\\{ip}\\C$"
+        if "\x00" in share_root:
+            return False, f"Invalid target IP/hostname containing null byte."
         for raw_user, raw_pass, cred_src in credentials:
             if "switch / linux ssh" in cred_src.lower():
                 continue
+            if not raw_user or not raw_pass or "\x00" in str(raw_user) or "\x00" in str(raw_pass):
+                continue
             for cand_user in _expand_win_usernames(raw_user, ip, hostname_hint, domain_hint=domain_hint):
+                if not cand_user or "\x00" in cand_user:
+                    continue
                 mounted = False
                 try:
                     subprocess.run(
