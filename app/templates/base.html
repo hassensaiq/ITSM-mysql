@@ -422,6 +422,13 @@
             </span>
           </a>
 
+          <a href="/help" class="nt-nav-item {{ 'active' if active_page == 'help' else '' }}">
+            <span class="flex items-center gap-2.5">
+              <i data-lucide="help-circle" class="w-4 h-4"></i>
+              Help &amp; Guide
+            </span>
+          </a>
+
           {% if is_localhost is defined and is_localhost and (not admin_auth_enabled or current_user_role in ['admin', 'technician']) %}
           <a href="/drop/inbox" class="nt-nav-item {{ 'active' if active_page == 'drop_inbox' else '' }}">
             <span class="flex items-center gap-2.5">

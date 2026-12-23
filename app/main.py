@@ -703,7 +703,7 @@ async def admin_auth_middleware(request: Request, call_next):
                     request.method == "GET"
                     and (path == "/api/ip-phones" or (path.startswith("/api/ip-phones/") and not path.endswith("/export")))
                 )
-                or path in ("/logout", "/login", "/users/me/password", "/submit-ticket")
+                or path in ("/logout", "/login", "/users/me/password", "/submit-ticket", "/help")
                 or path.startswith("/uploads/")
             )
             if not is_allowed_viewer:
@@ -6809,6 +6809,22 @@ AUDIT_ACTION_OPTIONS = [
     "IP_PHONE_CSV_IMPORTED",
     "SWITCH_PORTS_SYNCED",
 ]
+
+
+@app.get("/help", response_class=HTMLResponse)
+def help_guide_page(
+    request: Request,
+    db: Session = Depends(get_db),
+):
+    """Built-in NetTrack Server Help & User Guide accessible to all authenticated users."""
+    return templates.TemplateResponse(
+        request,
+        "help.html",
+        {
+            **_nav_context(db, request),
+            "active_page": "help",
+        },
+    )
 
 
 @app.get("/ip-phones", response_class=HTMLResponse)

@@ -1,0 +1,318 @@
+{% extends "base.html" %}
+{% block title %}Help &amp; User Guide — NetTrack Server{% endblock %}
+
+{% block content %}
+<div class="space-y-5"
+     x-data="{
+       q: '',
+       matches(text) {
+         const needle = this.q.trim().toLowerCase();
+         if (!needle) return true;
+         return text.toLowerCase().includes(needle);
+       }
+     }">
+
+  <!-- Command Header -->
+  <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 border-b nt-divider">
+    <div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h1 class="text-xl font-bold tracking-tight">NetTrack Help &amp; User Guide</h1>
+        <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium"
+              style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">
+          <i data-lucide="book-open" class="w-3 h-3"></i>
+          ALSAIQ IT Ops Handbook
+        </span>
+      </div>
+      <p class="text-xs nt-muted mt-0.5">
+        Everything staff, technicians, managers, and administrators need to understand how NetTrack Server works day to day.
+      </p>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 self-start">
+      <div class="relative">
+        <i data-lucide="search" class="w-3.5 h-3.5 nt-subtle-text absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+        <input type="text" x-model="q" placeholder="Search help topics..."
+               class="pl-8 pr-3 py-1.5 text-xs nt-input w-52" />
+      </div>
+      <a href="/topology" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+        <i data-lucide="git-fork" class="w-3.5 h-3.5"></i> Open Topology Map
+      </a>
+    </div>
+  </div>
+
+  <!-- Quick Section Jump Strip -->
+  <div class="flex flex-wrap gap-1.5 text-[11px]">
+    <a href="#campus-map" class="px-2.5 py-1 nt-btn-secondary">Campus &amp; VLAN Map</a>
+    <a href="#infrastructure" class="px-2.5 py-1 nt-btn-secondary">Infrastructure &amp; Ports</a>
+    <a href="#ip-phones" class="px-2.5 py-1 nt-btn-secondary">IP Phones (VoIP)</a>
+    <a href="#service-desk" class="px-2.5 py-1 nt-btn-secondary">Tickets &amp; Automation</a>
+    <a href="#remote-support" class="px-2.5 py-1 nt-btn-secondary">Live Screen &amp; Drop Box</a>
+    <a href="#security-roles" class="px-2.5 py-1 nt-btn-secondary">Roles &amp; Audit Logs</a>
+    <a href="#faq" class="px-2.5 py-1 nt-btn-secondary">Troubleshooting / FAQ</a>
+  </div>
+
+  <!-- 1. Hospital Campus & VLAN Quick Reference -->
+  <section id="campus-map" class="nt-card p-5 space-y-3"
+           x-show="matches('campus topology vlan building 1 2 3 management server room voice 10.24 192.168.254 firewall')">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <i data-lucide="map" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
+        <h2 class="text-sm font-bold">1. Hospital Campus &amp; VLAN Quick Reference</h2>
+      </div>
+      <a href="/topology" class="text-xs font-medium hover:underline" style="color: var(--nt-accent-text);">View Live Diagram &amp; Map →</a>
+    </div>
+    <p class="text-xs nt-muted leading-relaxed">
+      NetTrack organizes the hospital network into five data VLANs, a dedicated VoIP subnet, and a management switch subnet. You can view the full visual architecture diagram (with click-to-zoom lightbox and download) at <a href="/topology" class="font-mono hover:underline" style="color: var(--nt-accent-text);">/topology</a>.
+    </p>
+    <div class="overflow-x-auto rounded-md border nt-divider">
+      <table class="min-w-full text-xs">
+        <thead class="nt-thead">
+          <tr>
+            <th class="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Location / Building</th>
+            <th class="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">VLAN</th>
+            <th class="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Subnet CIDR</th>
+            <th class="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Notes</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y nt-divider">
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-semibold">Building 1 (BL_1)</td>
+            <td class="px-3 py-2 font-mono">VLAN 12</td>
+            <td class="px-3 py-2 font-mono" style="color: var(--nt-accent-text);">192.168.12.0/24</td>
+            <td class="px-3 py-2 nt-muted">Clinics &amp; patient wards, GF–4F switches, NVRs, APs, Voice VLAN 12 phones</td>
+          </tr>
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-semibold">Building 2 (BL_2)</td>
+            <td class="px-3 py-2 font-mono">VLAN 11</td>
+            <td class="px-3 py-2 font-mono" style="color: var(--nt-accent-text);">192.168.11.0/24</td>
+            <td class="px-3 py-2 nt-muted">Data center, PACS server &amp; X-Ray imaging, ER GF, DVRs</td>
+          </tr>
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-semibold">Building 3 (BL_3)</td>
+            <td class="px-3 py-2 font-mono">VLAN 2</td>
+            <td class="px-3 py-2 font-mono" style="color: var(--nt-accent-text);">192.168.2.0/24</td>
+            <td class="px-3 py-2 nt-muted">Main IT, Call Center, ISP uplink &amp; Sophos Firewall, MAIN core</td>
+          </tr>
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-semibold">Management Building (BL_MNG)</td>
+            <td class="px-3 py-2 font-mono">VLAN 103</td>
+            <td class="px-3 py-2 font-mono" style="color: var(--nt-accent-text);">192.168.103.0/24</td>
+            <td class="px-3 py-2 nt-muted">Administration, IT Office, FF &amp; GF switches, DVR-BL_MNG</td>
+          </tr>
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-semibold">Server Room</td>
+            <td class="px-3 py-2 font-mono">VLAN 10</td>
+            <td class="px-3 py-2 font-mono" style="color: var(--nt-accent-text);">192.168.10.0/24</td>
+            <td class="px-3 py-2 nt-muted">Core servers &amp; NetTrack ITSM host (<span class="font-mono">192.168.10.58:8008</span>)</td>
+          </tr>
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-semibold">IP Telephony (Voice)</td>
+            <td class="px-3 py-2 font-mono">Voice VLAN 12</td>
+            <td class="px-3 py-2 font-mono" style="color: var(--nt-accent-text);">10.24.0.0/24</td>
+            <td class="px-3 py-2 nt-muted">Alcatel-Lucent/Grandstream desk phones; PBX <span class="font-mono">10.24.0.1 / .2</span>, SIP <span class="font-mono">10.24.0.10</span></td>
+          </tr>
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-semibold">Switch Management</td>
+            <td class="px-3 py-2 font-mono">Mgmt</td>
+            <td class="px-3 py-2 font-mono" style="color: var(--nt-accent-text);">192.168.254.0/24</td>
+            <td class="px-3 py-2 nt-muted">Core switches (.243, .251, .252) &amp; access switches (.31–.38)</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- 2. Infrastructure & Switch Port Mapping -->
+  <section id="infrastructure" class="nt-card p-5 space-y-3"
+           x-show="matches('infrastructure dashboard vlans ipam topology devices inventory switch port mapping sync read-only ssh snmp excel')">
+    <div class="flex items-center gap-2">
+      <i data-lucide="layers" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
+      <h2 class="text-sm font-bold">2. Infrastructure, IPAM &amp; Switch Port Mapping</h2>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold flex items-center justify-between">
+          <a href="/dashboard" class="hover:underline" style="color: var(--nt-accent-text);">Dashboard (/dashboard)</a>
+          <span class="text-[10px] font-mono nt-subtle-text">Overview</span>
+        </div>
+        <p class="nt-muted leading-relaxed">Shows live KPI totals, 14-column inventory data coverage, average XLA satisfaction score, open tickets, and quick links to Topology, Inventory, Excel Export, and Help.</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold flex items-center justify-between">
+          <a href="/vlans" class="hover:underline" style="color: var(--nt-accent-text);">VLANs &amp; IPAM (/vlans)</a>
+          <span class="text-[10px] font-mono nt-subtle-text">Subnets</span>
+        </div>
+        <p class="nt-muted leading-relaxed">Manage CIDR subnets, inspect Used vs. Available IP addresses, run subnet discovery scans, and export VLAN sheets to Excel.</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold flex items-center justify-between">
+          <a href="/topology" class="hover:underline" style="color: var(--nt-accent-text);">Network Topology (/topology)</a>
+          <span class="text-[10px] font-mono nt-subtle-text">Map + Diagram</span>
+        </div>
+        <p class="nt-muted leading-relaxed">Displays the hospital campus blueprint image (click to enlarge or download) above a live, filterable map of switches, servers, printers, PCs, SSL expiry alerts, and security risks.</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold flex items-center justify-between">
+          <a href="/devices" class="hover:underline" style="color: var(--nt-accent-text);">Devices &amp; Inventory (/devices)</a>
+          <span class="text-[10px] font-mono nt-subtle-text">Assets</span>
+        </div>
+        <p class="nt-muted leading-relaxed">Switch between <strong>Detailed View</strong> and <strong>14-Column Sheet</strong>. Click <strong>Sync Switch Ports</strong> to run a strictly <strong>read-only SSH</strong> MAC-table scan (<span class="font-mono">show mac address-table</span> / <span class="font-mono">show mac-address</span>) that maps edge ports (skipping uplinks with &gt;5 MACs) onto the <strong>Switch / Port</strong> column and Excel export.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. IP Phones (VoIP) -->
+  <section id="ip-phones" class="nt-card p-5 space-y-3"
+           x-show="matches('ip phones voip extension grandstream alcatel 10.24 scan voice subnet csv import export ticket')">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <i data-lucide="phone" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
+        <h2 class="text-sm font-bold">3. IP Phones Directory (/ip-phones)</h2>
+      </div>
+      <a href="/ip-phones" class="text-xs font-medium hover:underline" style="color: var(--nt-accent-text);">Open IP Phones →</a>
+    </div>
+    <ul class="text-xs nt-muted space-y-1.5 list-disc pl-5 leading-relaxed">
+      <li><strong>Separate VoIP Registry:</strong> IP phones are stored independently from PCs so fields like Extension, Display Name, MAC, Voice VLAN, Switch/Port, PoE status, and SIP Registration stay clean.</li>
+      <li><strong>Scan Voice Subnet:</strong> Click <strong>Scan Voice Subnet</strong> (default <span class="font-mono">10.24.0.0/24</span>, Voice VLAN <span class="font-mono">12</span>) to discover handsets read-only, skip PBX controllers, pull SIP extension numbers &amp; names when exposed, and update <span class="font-mono">online</span>/<span class="font-mono">unregistered</span>/<span class="font-mono">offline</span> status.</li>
+      <li><strong>Import / Export CSV:</strong> Use <strong>Import CSV</strong> to bulk update extensions, desk names, departments, MACs, and switch ports (matches existing rows by extension, MAC, or IP). Use <strong>Export CSV</strong> to download the filtered directory.</li>
+      <li><strong>Phone Tickets:</strong> Click <strong>Open Ticket</strong> on any row to raise a VoIP ticket (categories: <em>No Dial Tone</em>, <em>One-Way Audio</em>, <em>Extension / Name Change</em>, <em>Voicemail Reset</em>). Phone-only tickets show an <strong>IP Phone Info</strong> card instead of the PC Diagnostic Snapshot panel and never trigger PC agents.</li>
+    </ul>
+  </section>
+
+  <!-- 4. Service Desk, Snapshots, Playbooks & Zabbix -->
+  <section id="service-desk" class="nt-card p-5 space-y-3"
+           x-show="matches('tickets dispatch client portal submit-ticket xla rating zabbix webhook diagnostic snapshot remediation playbook ollama local ai knowledge base')">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2">
+        <i data-lucide="inbox" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
+        <h2 class="text-sm font-bold">4. Service Desk, Automation &amp; Playbooks</h2>
+      </div>
+      <a href="/tickets" class="text-xs font-medium hover:underline" style="color: var(--nt-accent-text);">Open Support Tickets →</a>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">Tickets &amp; Manager Dispatch (/tickets)</div>
+        <p class="nt-muted leading-relaxed">Assign single or bulk tickets inline with live workload counters, SLA countdown timers, collision detection (shows who else is viewing a ticket), manager notes, and Excel export.</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">Client Portal &amp; XLA Feedback (/submit-ticket)</div>
+        <p class="nt-muted leading-relaxed">Staff can submit tickets (Arabic/English) without logging in — their IP and PC details attach automatically. Once a ticket is <strong>Resolved</strong>, users can look up their ticket code and submit a 1–5 star XLA rating (average displayed on the Dashboard).</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">Automatic Diagnostic Snapshots</div>
+        <p class="nt-muted leading-relaxed">When a ticket linked to a PC is created (or via <strong>Refresh Snapshot</strong> inside the ticket drawer), the live WebSocket agent captures read-only CPU %, RAM %, free disk (GB), uptime, top 5 processes, and last 5 System/Application error events. If the PC has no live agent connected, it records status <span class="font-mono">offline</span>.</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">Zabbix Webhook &amp; Optional Local AI</div>
+        <p class="nt-muted leading-relaxed"><span class="font-mono">POST /api/webhooks/zabbix</span> creates tickets idempotently using <span class="font-mono">X-Zabbix-Token</span>, matches PCs first then IP phones, and auto-resolves linked tickets when <span class="font-mono">RESOLVED</span> arrives. Optional <strong>Local AI Summary</strong> stays off by default (<span class="font-mono">LOCAL_AI_ENABLED=false</span>) and only calls local Ollama — never external cloud APIs.</p>
+      </div>
+    </div>
+    <div class="rounded-md border nt-divider p-3.5 text-xs space-y-1.5" style="background-color: var(--nt-subtle);">
+      <div class="font-semibold flex items-center gap-1.5">
+        <i data-lucide="zap" class="w-3.5 h-3.5" style="color: var(--nt-accent-text);"></i>
+        Whitelisted Quick Remediation Playbooks (Admin &amp; Technician only)
+      </div>
+      <p class="nt-muted">No arbitrary shell commands are allowed. Only these six hardcoded actions can run on a PC with a live agent, and every run is logged to Audit Logs:</p>
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 pt-1 font-mono text-[11px]">
+        <div class="px-2 py-1 rounded border nt-divider" style="background-color: var(--nt-surface);">restart_print_spooler <span class="nt-subtle-text">(low)</span></div>
+        <div class="px-2 py-1 rounded border nt-divider" style="background-color: var(--nt-surface);">flush_dns <span class="nt-subtle-text">(low)</span></div>
+        <div class="px-2 py-1 rounded border nt-divider" style="background-color: var(--nt-surface);">renew_ip <span class="nt-subtle-text">(medium)</span></div>
+        <div class="px-2 py-1 rounded border nt-divider" style="background-color: var(--nt-surface);">clear_temp_cache <span class="nt-subtle-text">(low)</span></div>
+        <div class="px-2 py-1 rounded border nt-divider" style="background-color: var(--nt-surface);">restart_windows_update <span class="nt-subtle-text">(low)</span></div>
+        <div class="px-2 py-1 rounded border nt-divider" style="background-color: var(--nt-surface);">clear_browser_cache <span class="nt-subtle-text">(low)</span></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5. Remote Support & Drop Box -->
+  <section id="remote-support" class="nt-card p-5 space-y-3"
+           x-show="matches('remote screen live control agent file transfer drop box inbox localhost')">
+    <div class="flex items-center gap-2">
+      <i data-lucide="monitor-play" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
+      <h2 class="text-sm font-bold">5. Live Remote Screen, File Transfer &amp; Drop Box</h2>
+    </div>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">Live Screen (No Kick)</div>
+        <p class="nt-muted leading-relaxed">Uses NetTrack's outbound native Windows WebSocket agent (<span class="font-mono">NetTrack_Remote_Agent.ps1</span>) so technicians can view and assist the logged-in user without disconnecting their session or opening inbound firewall ports.</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">Per-PC File Transfer</div>
+        <p class="nt-muted leading-relaxed">Each device has its own isolated upload/download folder (path traversal blocked). Every remote session start/end and file upload, download, or delete is recorded in Audit Logs.</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">Private Drop Box (/drop)</div>
+        <p class="nt-muted leading-relaxed">Anyone on the LAN can send files one-way via <span class="font-mono">/drop</span>. The <strong>Drop Inbox</strong> (<span class="font-mono">/drop/inbox</span>) is strictly locked to <span class="font-mono">localhost</span> on the NetTrack server PC.</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 6. Roles (RBAC) & Administration -->
+  <section id="security-roles" class="nt-card p-5 space-y-3"
+           x-show="matches('rbac role admin manager technician viewer audit logs csv credentials vault users settings security')">
+    <div class="flex items-center gap-2">
+      <i data-lucide="shield-check" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
+      <h2 class="text-sm font-bold">6. User Roles (RBAC) &amp; Security Audit Logs</h2>
+    </div>
+    <div class="overflow-x-auto rounded-md border nt-divider">
+      <table class="min-w-full text-xs">
+        <thead class="nt-thead">
+          <tr>
+            <th class="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Role</th>
+            <th class="px-3 py-2 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text">Allowed Access</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y nt-divider">
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-mono font-semibold" style="color: var(--nt-err);">admin</td>
+            <td class="px-3 py-2 nt-muted">Full access: all devices, IP phones (including delete), tickets, remote screen, file transfer, remediation, Audit Logs, Credentials Vault, IT Staff Users, and Settings.</td>
+          </tr>
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-mono font-semibold" style="color: var(--nt-accent-text);">manager</td>
+            <td class="px-3 py-2 nt-muted">Dispatch tickets, view all tickets/devices/IP phones (add/edit/export), view XLA analytics, run switch-port sync, and view/export immutable Audit Logs.</td>
+          </tr>
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-mono font-semibold" style="color: var(--nt-ok);">technician</td>
+            <td class="px-3 py-2 nt-muted">Handle tickets, run diagnostic snapshots, execute whitelisted remediation playbooks, use Live Remote Screen &amp; per-PC file transfers, manage IP phones, and sync switch ports.</td>
+          </tr>
+          <tr class="nt-row-hover">
+            <td class="px-3 py-2 font-mono font-semibold nt-muted">viewer</td>
+            <td class="px-3 py-2 nt-muted">Read-only access to own tickets (<span class="font-mono">/tickets</span>), Client Portal (<span class="font-mono">/submit-ticket</span>), this Help guide (<span class="font-mono">/help</span>), and read-only IP Phone lookup API. No remote control, file transfer, or Audit Logs.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="text-xs nt-muted">
+      <strong>Audit Logs (/audit-logs):</strong> Strictly append-only (no update or delete endpoints exist). Captures logins, access denials, role changes, remote sessions, file transfers, remediation runs, IP phone edits/scans/imports, and switch-port syncs. Export filtered logs to CSV anytime.
+    </p>
+  </section>
+
+  <!-- 7. Troubleshooting & FAQ -->
+  <section id="faq" class="nt-card p-5 space-y-3"
+           x-show="matches('faq troubleshooting offline elevation permission health backup port 8008 password vault')">
+    <div class="flex items-center gap-2">
+      <i data-lucide="help-circle" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
+      <h2 class="text-sm font-bold">7. Quick Troubleshooting &amp; FAQ</h2>
+    </div>
+    <div class="space-y-2.5 text-xs">
+      <div class="rounded-md border nt-divider p-3" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">Why does a diagnostic snapshot show <span class="font-mono">offline</span>?</div>
+        <p class="nt-muted mt-1">The PC does not currently have an active WebSocket Live Remote Agent connection. Push the agent from the device/ticket drawer (<strong>Push Live Agent</strong>) or verify the PC is powered on and can reach <span class="font-mono">192.168.10.58:8008</span>.</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">Why did a Quick Remediation playbook return "requires elevation"?</div>
+        <p class="nt-muted mt-1">The Live Remote Agent runs in the logged-in user's desktop session with standard privileges. User-space cleanups (<span class="font-mono">clear_temp_cache</span>, <span class="font-mono">clear_browser_cache</span>) work for standard users, while system commands (<span class="font-mono">flush_dns</span>, <span class="font-mono">renew_ip</span>, <span class="font-mono">restart_print_spooler</span>, <span class="font-mono">restart_windows_update</span>) require an elevated/admin session.</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">Why didn't some switches map ports during Sync Switch Ports?</div>
+        <p class="nt-muted mt-1">Only switches accepting the saved SSH credential respond (currently 13 switches including Building C &amp; Core). For switches with a different password, edit that switch directly under <a href="/devices" class="hover:underline" style="color: var(--nt-accent-text);">/devices</a> or update <a href="/vault" class="hover:underline" style="color: var(--nt-accent-text);">/vault</a>, then click <strong>Sync Switch Ports</strong> again. All switch SSH commands are strictly read-only.</p>
+      </div>
+      <div class="rounded-md border nt-divider p-3" style="background-color: var(--nt-subtle);">
+        <div class="font-semibold">How do I check if NetTrack Server is healthy?</div>
+        <p class="nt-muted mt-1">Open <a href="/health" target="_blank" rel="noopener" class="font-mono hover:underline" style="color: var(--nt-accent-text);">/health</a> — it returns <span class="font-mono">{"status":"ok"}</span> when the server and database are up.</p>
+      </div>
+    </div>
+  </section>
+
+</div>
+{% endblock %}
