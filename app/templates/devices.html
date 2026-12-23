@@ -269,15 +269,15 @@
   <!-- Detailed Devices Table -->
   <div class="nt-card overflow-hidden">
     <div class="overflow-x-auto">
-      <table class="min-w-full text-xs">
+      <table class="w-full table-fixed text-xs" style="min-width: 980px;">
         <thead class="nt-thead">
           <tr>
-            <th class="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Asset &amp; Network</th>
-            <th class="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text whitespace-nowrap">Switch / Port</th>
-            <th class="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Hardware &amp; OS Specs</th>
-            <th class="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text whitespace-nowrap">Status</th>
-            <th class="px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wider nt-subtle-text whitespace-nowrap">Connect &amp; Scan</th>
-            <th class="px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-wider nt-subtle-text whitespace-nowrap">Actions</th>
+            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 21%;">Asset &amp; Network</th>
+            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 13%;">Switch / Port</th>
+            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 26%;">Hardware &amp; OS Specs</th>
+            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 11%;">Status</th>
+            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 17%;">Connect &amp; Scan</th>
+            <th class="px-2.5 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 12%;">Actions</th>
           </tr>
         </thead>
         <tbody class="divide-y nt-divider">
@@ -287,7 +287,7 @@
               hx-swap="innerHTML"
               @click="$dispatch('open-drawer')"
               class="nt-row-hover align-top cursor-pointer transition">
-            <td class="px-3 py-2.5">
+            <td class="px-2.5 py-2.5 break-words">
               <div class="flex items-center gap-1.5">
                 <span class="font-semibold text-[13px]">{{ d.hostname }}</span>
                 <span class="px-1.5 py-0.5 text-[10px] rounded font-medium nt-muted" style="background-color: var(--nt-hover);">{{ d.device_type }}</span>
@@ -324,7 +324,7 @@
               </div>
             </td>
 
-            <td class="px-3 py-2.5 whitespace-nowrap">
+            <td class="px-2.5 py-2.5 break-words">
               {% if d.switch_name or d.switch_port %}
                 <div class="font-mono text-xs font-semibold"
                      style="color: var(--nt-accent-text);"
@@ -340,7 +340,7 @@
               {% endif %}
             </td>
 
-            <td class="px-4 py-3 max-w-sm">
+            <td class="px-2.5 py-2.5 break-words">
               {% if d.manufacturer_model or d.serial_number %}
                 <div class="text-xs font-medium">
                   {{ d.manufacturer_model or 'Unknown Model' }}
@@ -409,7 +409,7 @@
               {% endif %}
             </td>
 
-            <td class="px-3 py-2.5 whitespace-nowrap">
+            <td class="px-2.5 py-2.5">
               <div id="status-{{ d.id }}">
                 {% if d.status == 'Online' %}
                   <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-medium" style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
@@ -444,7 +444,7 @@
               </div>
             </td>
 
-            <td class="px-3 py-2.5 min-w-[205px]" @click.stop>
+            <td class="px-2.5 py-2.5" @click.stop>
               <div class="flex flex-wrap items-center gap-1">
                 {% if d.device_type in ['PC', 'Server'] %}
                   {% set is_live = (remote_online_ids is defined) and (d.id in remote_online_ids) %}
@@ -528,7 +528,7 @@
               </div>
             </td>
 
-            <td class="px-3 py-2.5 text-right whitespace-nowrap" @click.stop>
+            <td class="px-2.5 py-2.5 text-right whitespace-nowrap" @click.stop>
               <div class="inline-flex items-center gap-1">
                 <a href="/tickets?raise_for_device={{ d.id }}"
                    class="px-2 py-1 text-[11px] nt-btn-secondary">
