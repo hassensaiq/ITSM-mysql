@@ -29,7 +29,8 @@ def build_remote_agent_ps1(server_host: str, port: int, agent_token: str) -> str
     # compiles it cleanly on every Windows 10/11/Server machine without extra runtimes.
     return f'''# NetTrack Native Live Remote Screen + Inventory Agent (Zero VNC / Zero Third-Party Apps)
 # Deploy via AD GPO Logon Script or run with -Install for silent persistent auto-start.
-param([switch]$Install, [switch]$ForceRestart)
+# Add -Elevated from an Administrator PowerShell to register with Highest privileges for full playbooks.
+param([switch]$Install, [switch]$Elevated, [switch]$ForceRestart)
 $ErrorActionPreference = 'SilentlyContinue'
 
 $WsBaseUrl  = '{ws_base}'
@@ -39,7 +40,12 @@ $AgentToken = '{agent_token}'
 $ScriptUrl  = '{script_url}'
 
 if ($Install) {{
-    $installDir = Join-Path $env:LOCALAPPDATA 'NetTrack'
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    $useElevated = $Elevated -and $isAdmin
+    if ($Elevated -and -not $isAdmin) {{
+        Write-Warning 'NetTrack: Not running as Administrator; installing standard-user agent instead. Re-run with -Install -Elevated from an elevated PowerShell for full system playbooks.'
+    }}
+    $installDir = if ($useElevated) {{ Join-Path $env:ProgramData 'NetTrack' }} else {{ Join-Path $env:LOCALAPPDATA 'NetTrack' }}
     if (-not (Test-Path $installDir)) {{ New-Item -ItemType Directory -Path $installDir -Force | Out-Null }}
     $destPath = Join-Path $installDir 'NetTrack_Remote_Agent.ps1'
     if ($PSCommandPath -and (Test-Path $PSCommandPath)) {{
@@ -50,8 +56,15 @@ if ($Install) {{
     $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$destPath`""
     $trig = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\\$env:USERNAME"
     $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Days 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 2)
-    Register-ScheduledTask -TaskName 'NetTrack Live Remote Agent' -Action $act -Trigger $trig -Settings $set -Force | Out-Null
-    Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',$destPath,'-ForceRestart')
+    if ($useElevated) {{
+        $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\\$env:USERNAME" -LogonType Interactive -RunLevel Highest
+        Register-ScheduledTask -TaskName 'NetTrack Live Remote Agent' -Action $act -Trigger $trig -Settings $set -Principal $principal -Force | Out-Null
+        Stop-ScheduledTask -TaskName 'NetTrack Live Remote Agent' -ErrorAction SilentlyContinue
+        Start-ScheduledTask -TaskName 'NetTrack Live Remote Agent'
+    }} else {{
+        Register-ScheduledTask -TaskName 'NetTrack Live Remote Agent' -Action $act -Trigger $trig -Settings $set -Force | Out-Null
+        Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',$destPath,'-ForceRestart')
+    }}
     exit 0
 }}
 
