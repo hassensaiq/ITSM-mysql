@@ -6137,23 +6137,15 @@ def save_remote_config(
     return _redirect("/settings", msg=msg)
 
 
-@app.websocket("/ws/remote/agent")
-async def ws_remote_agent(websocket: WebSocket):
-    """Outbound WebSocket endpoint for target Windows PCs running NetTrack_Remote_Agent.ps1."""
-    token = (websocket.query_params.get("token") or "").strip()
-    hostname = (websocket.query_params.get("hostname") or "").strip()
-    ip_param = (websocket.query_params.get("ip") or "").strip()
-    user_param = (websocket.query_params.get("user") or "").strip()
-
-    # Validate per-installation agent token
+def _register_agent_device_sync(token: str, hostname: str, ip_param: str, user_param: str, ws_client_host: Optional[str]):
+    """Validate agent token and upsert/mark Device Online off the asyncio event loop."""
     db = SessionLocal()
     try:
         expected_token = _get_or_create_remote_token(db)
         if not token or not secrets.compare_digest(token, expected_token):
-            await websocket.close(code=4403, reason="Invalid remote agent token")
-            return
+            return None
 
-        client_ip = ip_param or (websocket.client.host if websocket.client else "127.0.0.1")
+        client_ip = ip_param or ws_client_host or "127.0.0.1"
         if client_ip == "::1":
             client_ip = "127.0.0.1"
         if client_ip.startswith("::ffff:"):
@@ -6173,21 +6165,48 @@ async def ws_remote_agent(websocket: WebSocket):
                 last_checked=_utcnow(),
             )
             db.add(dev)
+            db.commit()
+            db.refresh(dev)
         else:
+            device_id_val = dev.id
+            dev_hostname_val = dev.hostname
+            dev_ip_val = dev.ip_address
+            dev_user_val = user_param or dev.logged_in_user or ""
             dev.status = "Online"
             dev.last_checked = _utcnow()
             if hostname and (dev.hostname.startswith("HOST-") or dev.hostname == dev.ip_address):
                 dev.hostname = hostname
+                dev_hostname_val = hostname
             if user_param:
                 dev.logged_in_user = user_param
-        db.commit()
-        db.refresh(dev)
-        device_id = dev.id
-        dev_hostname = dev.hostname
-        dev_ip = dev.ip_address
-        dev_user = user_param or dev.logged_in_user or ""
+            try:
+                db.commit()
+            except Exception:
+                # If a concurrent VLAN scan holds a brief row lock, still accept the live agent socket!
+                db.rollback()
+            return (device_id_val, dev_hostname_val, dev_ip_val, dev_user_val)
+
+        return (dev.id, dev.hostname, dev.ip_address, user_param or dev.logged_in_user or "")
     finally:
         db.close()
+
+
+@app.websocket("/ws/remote/agent")
+async def ws_remote_agent(websocket: WebSocket):
+    """Outbound WebSocket endpoint for target Windows PCs running NetTrack_Remote_Agent.ps1."""
+    token = (websocket.query_params.get("token") or "").strip()
+    hostname = (websocket.query_params.get("hostname") or "").strip()
+    ip_param = (websocket.query_params.get("ip") or "").strip()
+    user_param = (websocket.query_params.get("user") or "").strip()
+    ws_client_host = websocket.client.host if websocket.client else "127.0.0.1"
+
+    reg = await asyncio.to_thread(
+        _register_agent_device_sync, token, hostname, ip_param, user_param, ws_client_host
+    )
+    if reg is None:
+        await websocket.close(code=4403, reason="Invalid remote agent token")
+        return
+    device_id, dev_hostname, dev_ip, dev_user = reg
 
     await websocket.accept()
     session = await remote_hub.register_agent(
