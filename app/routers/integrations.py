@@ -3,6 +3,7 @@
 import hmac
 import logging
 import os
+from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException
@@ -422,6 +423,35 @@ def create_ticket_snapshot(
     return DiagnosticSnapshotOut.model_validate(snap)
 
 
+SNAPSHOT_PENDING_TIMEOUT_SECONDS = 120
+
+
+def expire_stale_pending_snapshots(
+    db: Session,
+    ticket_id: Optional[int] = None,
+    max_age_seconds: int = SNAPSHOT_PENDING_TIMEOUT_SECONDS,
+) -> int:
+    """Mark pending diagnostic snapshots older than max_age_seconds as 'timeout'."""
+    cutoff = utcnow() - timedelta(seconds=max_age_seconds)
+    q = db.query(TicketDiagnosticSnapshot).filter(
+        TicketDiagnosticSnapshot.status == "pending",
+        TicketDiagnosticSnapshot.created_at <= cutoff,
+    )
+    if ticket_id is not None:
+        q = q.filter(TicketDiagnosticSnapshot.ticket_id == ticket_id)
+    stale = q.all()
+    if not stale:
+        return 0
+    for row in stale:
+        row.status = "timeout"
+        row.raw_snapshot = {
+            **(row.raw_snapshot if isinstance(row.raw_snapshot, dict) else {}),
+            "reason": f"Timed out after {max_age_seconds}s waiting for endpoint agent snapshot.",
+        }
+    db.commit()
+    return len(stale)
+
+
 @router.get("/tickets/{ticket_id}/snapshots", response_model=List[DiagnosticSnapshotOut])
 def list_ticket_snapshots(
     ticket_id: int,
@@ -431,6 +461,8 @@ def list_ticket_snapshots(
     ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
+
+    expire_stale_pending_snapshots(db, ticket_id=ticket_id)
 
     rows = (
         db.query(TicketDiagnosticSnapshot)

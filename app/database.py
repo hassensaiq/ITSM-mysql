@@ -213,6 +213,12 @@ def ensure_schema(target_engine: Optional[Engine] = None):
         "staff_users": {
             "role": "VARCHAR(32) NOT NULL DEFAULT 'viewer'",
         },
+        "ticket_diagnostic_snapshots": {
+            "ip_phone_id": "INTEGER",
+        },
+        "ticket_remediation_runs": {
+            "ip_phone_id": "INTEGER",
+        },
     }
 
     insp = inspect(eng)
@@ -235,6 +241,18 @@ def ensure_schema(target_engine: Optional[Engine] = None):
             try:
                 conn.execute(
                     text("ALTER TABLE `staff_users` MODIFY COLUMN `role` VARCHAR(32) NOT NULL DEFAULT 'viewer'")
+                )
+            except Exception:
+                pass
+        if insp.has_table("staff_users"):
+            try:
+                conn.execute(
+                    text(
+                        "UPDATE staff_users SET role = LOWER(TRIM(role)) "
+                        "WHERE role IS NOT NULL "
+                        "AND LOWER(TRIM(role)) IN ('admin', 'manager', 'technician', 'viewer') "
+                        "AND role != LOWER(TRIM(role))"
+                    )
                 )
             except Exception:
                 pass

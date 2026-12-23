@@ -27,6 +27,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, joinedload
 
 from app.backup_manager import create_backup, delete_backup, get_backups_dir, list_backups, resolve_backup_file
+from app.core.log_redact import install_log_redaction_filters
 from app.core.playbooks import list_playbooks
 from app.core.security import (
     VALID_ROLES,
@@ -91,9 +92,9 @@ from app.remote_relay import relay
 from app.routers.ai import router as ai_router
 from app.routers.audit import build_audit_log_query, router as audit_router
 from app.routers.devices import router as devices_router
-from app.routers.integrations import request_agent_snapshot, router as integrations_router
+from app.routers.integrations import expire_stale_pending_snapshots, request_agent_snapshot, router as integrations_router
 from app.routers.ip_phones import build_ip_phones_query, router as ip_phones_router
-from app.routers.remediation import router as remediation_router
+from app.routers.remediation import expire_stale_pending_remediations, router as remediation_router
 from app.routers.xla import compute_xla_summary, router as xla_router
 from app.scanner import calculate_subnet_info, lookup_oui_vendor, probe_single_host, resolve_hostname, scan_subnet
 from app.security_audit import audit_host_security_sync
@@ -533,6 +534,7 @@ def _reclassify_stale_other_devices(db: Session) -> int:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    install_log_redaction_filters()
     ensure_schema()
     db = SessionLocal()
     try:
@@ -543,6 +545,8 @@ async def lifespan(_app: FastAPI):
         _migrate_legacy_admin(db)
         _sync_sla_targets_from_settings(db)
         _reclassify_stale_other_devices(db)
+        expire_stale_pending_snapshots(db)
+        expire_stale_pending_remediations(db)
     finally:
         db.close()
     sched_task = asyncio.create_task(_auto_scan_scheduler())
@@ -563,6 +567,8 @@ async def lifespan(_app: FastAPI):
             pass
     engine.dispose()
 
+
+install_log_redaction_filters()
 
 app = FastAPI(
     title="ALSAIQ IT Solutions — NetTrack Ops",

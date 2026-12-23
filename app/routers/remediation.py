@@ -1,6 +1,7 @@
 """Tier 3 Automated Remediation Playbook API routes (strictly whitelisted + audited)."""
 
 import hmac
+from datetime import timedelta
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
@@ -224,6 +225,51 @@ def submit_remediation_result(
     return RemediationRunOut.model_validate(run)
 
 
+REMEDIATION_PENDING_TIMEOUT_SECONDS = 120
+
+
+def expire_stale_pending_remediations(
+    db: Session,
+    ticket_id: Optional[int] = None,
+    max_age_seconds: int = REMEDIATION_PENDING_TIMEOUT_SECONDS,
+) -> int:
+    """Mark pending remediation runs older than max_age_seconds as 'timeout' and audit them."""
+    now = utcnow()
+    cutoff = now - timedelta(seconds=max_age_seconds)
+    q = db.query(TicketRemediationRun).filter(
+        TicketRemediationRun.status == "pending",
+        TicketRemediationRun.created_at <= cutoff,
+    )
+    if ticket_id is not None:
+        q = q.filter(TicketRemediationRun.ticket_id == ticket_id)
+    stale = q.all()
+    if not stale:
+        return 0
+    for run in stale:
+        run.status = "timeout"
+        run.output_summary = f"Timed out after {max_age_seconds}s waiting for endpoint agent result."
+        run.completed_at = now
+    db.commit()
+    for run in stale:
+        device = db.query(Device).filter(Device.id == run.device_id).first() if run.device_id else None
+        log_audit_event(
+            db,
+            "REMEDIATION_FAILED",
+            actor_username=run.requested_by_username,
+            device=device,
+            resource_path=run.playbook_key,
+            status="error",
+            details={
+                "ticket_id": run.ticket_id,
+                "device_id": run.device_id,
+                "playbook_key": run.playbook_key,
+                "run_id": run.id,
+                "reason": "timeout",
+            },
+        )
+    return len(stale)
+
+
 @router.get("/tickets/{ticket_id}/remediations", response_model=List[RemediationRunOut])
 def list_ticket_remediations(
     ticket_id: int,
@@ -234,6 +280,8 @@ def list_ticket_remediations(
     ticket = db.query(Ticket).filter(Ticket.id == ticket_id).first()
     if not ticket:
         raise HTTPException(status_code=404, detail="Ticket not found")
+
+    expire_stale_pending_remediations(db, ticket_id=ticket_id)
 
     rows = (
         db.query(TicketRemediationRun)

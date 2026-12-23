@@ -10,9 +10,11 @@
 from datetime import datetime, timezone
 import socket
 import ssl
+import warnings
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from cryptography import x509
+from cryptography.utils import CryptographyDeprecationWarning
 from cryptography.x509.oid import NameOID
 
 
@@ -52,7 +54,9 @@ def probe_tls_certificate(ip: str, port: int = 443, timeout: float = 1.6) -> Dic
         if not der_bytes:
             return {"tls_version": tls_ver or None}
 
-        cert = x509.load_der_x509_certificate(der_bytes)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", CryptographyDeprecationWarning)
+            cert = x509.load_der_x509_certificate(der_bytes)
         not_after = getattr(cert, "not_valid_after_utc", None)
         if not_after is None:
             not_after = cert.not_valid_after.replace(tzinfo=timezone.utc)
