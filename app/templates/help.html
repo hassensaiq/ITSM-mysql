@@ -5,10 +5,11 @@
 <div class="space-y-5"
      x-data="{
        q: '',
-       matches(text) {
+       matches(el, extra = '') {
          const needle = this.q.trim().toLowerCase();
          if (!needle) return true;
-         return text.toLowerCase().includes(needle);
+         const hay = (((el && el.textContent) || '') + ' ' + extra).toLowerCase();
+         return hay.includes(needle);
        }
      }">
 
@@ -53,7 +54,7 @@
 
   <!-- 1. Hospital Campus & VLAN Quick Reference -->
   <section id="campus-map" class="nt-card p-5 space-y-3"
-           x-show="matches('campus topology vlan building 1 2 3 management server room voice 10.24 192.168.254 firewall')">
+           x-show="matches($el, 'campus topology vlan building 1 2 3 management server room voice 10.24 192.168.254 firewall')">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <i data-lucide="map" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
@@ -124,7 +125,7 @@
 
   <!-- 2. Infrastructure & Switch Port Mapping -->
   <section id="infrastructure" class="nt-card p-5 space-y-3"
-           x-show="matches('infrastructure dashboard vlans ipam topology devices inventory switch port mapping sync read-only ssh snmp excel')">
+           x-show="matches($el, 'infrastructure dashboard vlans ipam topology devices inventory switch port mapping sync read-only ssh snmp excel')">
     <div class="flex items-center gap-2">
       <i data-lucide="layers" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
       <h2 class="text-sm font-bold">2. Infrastructure, IPAM &amp; Switch Port Mapping</h2>
@@ -163,7 +164,7 @@
 
   <!-- 3. IP Phones (VoIP) -->
   <section id="ip-phones" class="nt-card p-5 space-y-3"
-           x-show="matches('ip phones voip extension grandstream alcatel 10.24 scan voice subnet csv import export ticket')">
+           x-show="matches($el, 'ip phones voip extension grandstream alcatel 10.24 scan voice subnet csv import export ticket')">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <i data-lucide="phone" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
@@ -181,7 +182,7 @@
 
   <!-- 4. Service Desk, Snapshots, Playbooks & Zabbix -->
   <section id="service-desk" class="nt-card p-5 space-y-3"
-           x-show="matches('tickets dispatch client portal submit-ticket xla rating zabbix webhook diagnostic snapshot remediation playbook ollama local ai knowledge base')">
+           x-show="matches($el, 'tickets dispatch client portal submit-ticket xla rating zabbix webhook diagnostic snapshot remediation playbook ollama local ai knowledge base')">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="flex items-center gap-2">
         <i data-lucide="inbox" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
@@ -226,7 +227,7 @@
 
   <!-- 5. Remote Support & Drop Box -->
   <section id="remote-support" class="nt-card p-5 space-y-3"
-           x-show="matches('remote screen live control agent file transfer drop box inbox localhost')">
+           x-show="matches($el, 'remote screen live control agent file transfer drop box inbox localhost')">
     <div class="flex items-center gap-2">
       <i data-lucide="monitor-play" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
       <h2 class="text-sm font-bold">5. Live Remote Screen, File Transfer &amp; Drop Box</h2>
@@ -249,7 +250,7 @@
 
   <!-- 6. Roles (RBAC) & Administration -->
   <section id="security-roles" class="nt-card p-5 space-y-3"
-           x-show="matches('rbac role admin manager technician viewer audit logs csv credentials vault users settings security')">
+           x-show="matches($el, 'rbac role admin manager technician viewer audit logs csv credentials vault users settings security')">
     <div class="flex items-center gap-2">
       <i data-lucide="shield-check" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
       <h2 class="text-sm font-bold">6. User Roles (RBAC) &amp; Security Audit Logs</h2>
@@ -289,7 +290,7 @@
 
   <!-- 7. Troubleshooting & FAQ -->
   <section id="faq" class="nt-card p-5 space-y-3"
-           x-show="matches('faq troubleshooting offline elevation permission health backup port 8008 password vault')">
+           x-show="matches($el, 'faq troubleshooting offline elevation permission health backup port 8008 password vault')">
     <div class="flex items-center gap-2">
       <i data-lucide="help-circle" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
       <h2 class="text-sm font-bold">7. Quick Troubleshooting &amp; FAQ</h2>
