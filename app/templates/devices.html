@@ -269,15 +269,14 @@
   <!-- Detailed Devices Table -->
   <div class="nt-card overflow-hidden">
     <div class="overflow-x-auto">
-      <table class="w-full table-fixed text-xs" style="min-width: 980px;">
+      <table class="w-full table-fixed text-xs">
         <thead class="nt-thead">
           <tr>
-            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 21%;">Asset &amp; Network</th>
-            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 13%;">Switch / Port</th>
-            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 26%;">Hardware &amp; OS Specs</th>
-            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 11%;">Status</th>
-            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 17%;">Connect &amp; Scan</th>
-            <th class="px-2.5 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 12%;">Actions</th>
+            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 24%;">Asset &amp; Network</th>
+            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 14%;">Switch / Port</th>
+            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 28%;">Hardware &amp; OS Specs</th>
+            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 12%;">Status</th>
+            <th class="px-2.5 py-2.5 text-right text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 22%;">Connect &amp; Actions</th>
           </tr>
         </thead>
         <tbody class="divide-y nt-divider">
@@ -445,7 +444,7 @@
             </td>
 
             <td class="px-2.5 py-2.5" @click.stop>
-              <div class="flex flex-wrap items-center gap-1">
+              <div class="flex flex-wrap justify-end items-center gap-1">
                 {% if d.device_type in ['PC', 'Server'] %}
                   {% set is_live = (remote_online_ids is defined) and (d.id in remote_online_ids) %}
                   <a href="/devices/{{ d.id }}/remote" target="_blank" rel="noopener"
@@ -526,12 +525,9 @@
                   </a>
                 {% endif %}
               </div>
-            </td>
-
-            <td class="px-2.5 py-2.5 text-right whitespace-nowrap" @click.stop>
-              <div class="inline-flex items-center gap-1">
+              <div class="flex flex-wrap justify-end items-center gap-1 mt-1.5 pt-1.5 border-t nt-divider">
                 <a href="/tickets?raise_for_device={{ d.id }}"
-                   class="px-2 py-1 text-[11px] nt-btn-secondary">
+                   class="px-2 py-0.5 text-[10px] nt-btn-secondary">
                   Ticket
                 </a>
                 <button type="button"
@@ -560,12 +556,12 @@
                           winrm_port: {{ d.winrm_port or 5985 }},
                           web_admin_url: {{ (d.web_admin_url or "") | tojson }}
                         })'
-                        class="px-2 py-1 text-[11px] nt-btn-secondary">
+                        class="px-2 py-0.5 text-[10px] nt-btn-secondary">
                   Edit
                 </button>
                 <form method="post" action="/devices/{{ d.id }}/delete" class="inline"
                       onsubmit="return confirm('Delete {{ d.hostname }}?');">
-                  <button type="submit" class="px-2 py-1 text-[11px] nt-btn-danger">
+                  <button type="submit" class="px-2 py-0.5 text-[10px] nt-btn-danger">
                     Del
                   </button>
                 </form>
@@ -574,7 +570,7 @@
           </tr>
           {% else %}
           <tr>
-            <td colspan="6" class="px-4 py-10 text-center text-xs nt-muted">No devices match the selected filters.</td>
+            <td colspan="5" class="px-4 py-10 text-center text-xs nt-muted">No devices match the selected filters.</td>
           </tr>
           {% endfor %}
         </tbody>
