@@ -3083,6 +3083,7 @@ def devices_page(
     vlan_id: Optional[str] = Query(default=None),
     device_type: str = Query(default="All"),
     status: str = Query(default="All"),
+    agent: str = Query(default="All"),
     completeness: str = Query(default="All"),
     view: str = Query(default="cards"),
     q: str = Query(default=""),
@@ -3123,6 +3124,21 @@ def devices_page(
         )
 
     devices = query.all()
+    live_ids = remote_hub.online_device_ids()
+    live_ips = relay.online_ips() | remote_hub.online_ips()
+
+    def _is_agent_live(dev: Device) -> bool:
+        return (dev.id in live_ids) or (bool(dev.ip_address) and dev.ip_address in live_ips)
+
+    agent_counts = {
+        "connected": sum(1 for d in devices if _is_agent_live(d)),
+        "disconnected": sum(1 for d in devices if d.device_type in ("PC", "Server") and not _is_agent_live(d)),
+    }
+    if agent == "connected":
+        devices = [d for d in devices if _is_agent_live(d)]
+    elif agent == "disconnected":
+        devices = [d for d in devices if d.device_type in ("PC", "Server") and not _is_agent_live(d)]
+
     # Count completeness tiers before applying completeness filter
     tier_counts = {
         "all": len(devices),
@@ -3196,6 +3212,8 @@ def devices_page(
             "selected_vlan_id": selected_vlan_id,
             "selected_type": device_type,
             "selected_status": status,
+            "selected_agent": agent,
+            "agent_counts": agent_counts,
             "selected_completeness": completeness,
             "view_mode": view_mode,
             "tier_counts": tier_counts,

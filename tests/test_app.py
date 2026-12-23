@@ -1817,10 +1817,12 @@ def test_mysql_support_helpers_backup_size_and_sqlite_migration(client, tmp_path
         assert manifest["database_name"] == "nettrack"
     bm.delete_backup(bak_info["filename"])
 
-    # 5. End-to-end 9-table migration script (copies all 9 tables in FK order without touching .fernet.key)
+    # 5. End-to-end 15-table migration script (copies all 15 tables in FK order without touching .fernet.key)
     assert set(MIGRATION_TABLE_ORDER) == {
-        "vlans", "ip_addresses", "devices", "tickets", "team_members",
+        "vlans", "ip_addresses", "devices", "ip_phones", "tickets", "team_members",
         "device_events", "kb_articles", "staff_users", "app_settings",
+        "ticket_external_events", "ticket_diagnostic_snapshots",
+        "ticket_remediation_runs", "ticket_feedback", "security_audit_logs",
     }
     src_sqlite = Path(db_mod.DATABASE_URL.replace("sqlite:///", "", 1))
     dst_db = tmp_path / "migrated_target.db"

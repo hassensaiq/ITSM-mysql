@@ -114,7 +114,7 @@
   <!-- Completeness Tabs & View Mode Toggle -->
   <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 mb-3">
     <div class="inline-flex flex-wrap items-center gap-1 nt-segmented self-start">
-      {% set base_qs = 'vlan_id=' ~ (selected_vlan_id or '') ~ '&device_type=' ~ selected_type ~ '&status=' ~ selected_status ~ '&view=' ~ view_mode ~ '&q=' ~ (q | urlencode) %}
+      {% set base_qs = 'vlan_id=' ~ (selected_vlan_id or '') ~ '&device_type=' ~ selected_type ~ '&status=' ~ selected_status ~ '&agent=' ~ (selected_agent | default('All')) ~ '&view=' ~ view_mode ~ '&q=' ~ (q | urlencode) %}
       <a href="/devices?{{ base_qs }}&completeness=All"
          class="px-3 py-1.5 text-xs font-medium nt-seg-item {{ 'active font-semibold' if selected_completeness == 'All' else '' }}">
         All <span class="ml-1 font-mono text-[11px] nt-subtle-text">{{ tier_counts.all }}</span>
@@ -136,7 +136,7 @@
     </div>
 
     <div class="inline-flex items-center gap-1 nt-segmented self-start">
-      {% set view_qs = 'vlan_id=' ~ (selected_vlan_id or '') ~ '&device_type=' ~ selected_type ~ '&status=' ~ selected_status ~ '&completeness=' ~ selected_completeness ~ '&q=' ~ (q | urlencode) %}
+      {% set view_qs = 'vlan_id=' ~ (selected_vlan_id or '') ~ '&device_type=' ~ selected_type ~ '&status=' ~ selected_status ~ '&agent=' ~ (selected_agent | default('All')) ~ '&completeness=' ~ selected_completeness ~ '&q=' ~ (q | urlencode) %}
       <a href="/devices?{{ view_qs }}&view=cards"
          class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium nt-seg-item {{ 'active font-semibold' if view_mode == 'cards' else '' }}">
         <i data-lucide="layout-list" class="w-3.5 h-3.5"></i> Detailed View
@@ -173,6 +173,11 @@
       {% for st in ['All', 'Online', 'Offline', 'Unknown'] %}
         <option value="{{ st }}" {{ 'selected' if selected_status == st else '' }}>{{ st }}</option>
       {% endfor %}
+    </select>
+    <select name="agent" onchange="this.form.submit()" class="px-2.5 py-1.5 text-xs nt-input">
+      <option value="All" {{ 'selected' if (selected_agent | default('All')) == 'All' else '' }}>All Agents</option>
+      <option value="connected" {{ 'selected' if (selected_agent | default('All')) == 'connected' else '' }}>Agent Live ({{ agent_counts.connected if agent_counts is defined else 0 }})</option>
+      <option value="disconnected" {{ 'selected' if (selected_agent | default('All')) == 'disconnected' else '' }}>No Agent ({{ agent_counts.disconnected if agent_counts is defined else 0 }})</option>
     </select>
     <button type="submit" class="px-3 py-1.5 text-xs nt-btn-secondary">Filter</button>
   </form>
@@ -416,6 +421,22 @@
                   </span>
                 {% else %}
                   <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium nt-muted" style="background-color: var(--nt-hover);">Unknown</span>
+                {% endif %}
+                {% set _agent_live = ((remote_online_ids is defined) and (d.id in remote_online_ids)) or ((relay_online_ips is defined) and (d.ip_address in relay_online_ips)) %}
+                {% if _agent_live %}
+                  <div class="mt-1">
+                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium"
+                          style="background-color: var(--nt-ok-bg); color: var(--nt-ok);">
+                      <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> Agent Live
+                    </span>
+                  </div>
+                {% elif d.device_type in ['PC', 'Server'] %}
+                  <div class="mt-1">
+                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium nt-subtle-text"
+                          style="background-color: var(--nt-subtle);">
+                      No Agent
+                    </span>
+                  </div>
                 {% endif %}
                 {% if d.last_checked %}
                   <div class="text-[10px] font-mono nt-subtle-text mt-1 tabular-nums">Checked {{ d.last_checked.strftime('%m-%d %H:%M') }}</div>
