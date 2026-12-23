@@ -3149,6 +3149,8 @@ def devices_page(
     completeness: str = Query(default="All"),
     view: str = Query(default="cards"),
     q: str = Query(default=""),
+    page: int = Query(default=1, ge=1),
+    per_page: int = Query(default=50, ge=0, le=500),
     msg: Optional[str] = Query(default=None),
     err: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
@@ -3262,13 +3264,29 @@ def devices_page(
             drift_badge_by_dev[d.id] = "Disk <10%"
 
     view_mode = "table" if view == "table" else "cards"
+    total_filtered = len(devices)
+    if per_page and per_page > 0:
+        total_pages = max(1, (total_filtered + per_page - 1) // per_page)
+        cur_page = min(page, total_pages)
+        start_idx = (cur_page - 1) * per_page
+        end_idx = start_idx + per_page
+        paged_devices = devices[start_idx:end_idx]
+        page_start = start_idx + 1 if total_filtered > 0 else 0
+        page_end = min(end_idx, total_filtered)
+    else:
+        total_pages = 1
+        cur_page = 1
+        paged_devices = devices
+        page_start = 1 if total_filtered > 0 else 0
+        page_end = total_filtered
+
     return templates.TemplateResponse(
         request,
         "devices.html",
         {
             **_nav_context(db, request),
             "active_page": "devices",
-            "devices": devices,
+            "devices": paged_devices,
             "vlans": vlans,
             "device_types": DEVICE_TYPES,
             "selected_vlan_id": selected_vlan_id,
@@ -3283,6 +3301,12 @@ def devices_page(
             "repeat_issue_counts": repeat_issue_counts,
             "drift_badge_by_dev": drift_badge_by_dev,
             "q": q,
+            "page": cur_page,
+            "per_page": per_page,
+            "total_filtered": total_filtered,
+            "total_pages": total_pages,
+            "page_start": page_start,
+            "page_end": page_end,
             "is_windows_host": sys.platform.startswith("win"),
             "msg": msg,
             "err": err,

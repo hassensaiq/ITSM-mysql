@@ -4,6 +4,7 @@
 {% block content %}
 <div x-data="{
   showAdd: false,
+  showTools: false,
   showEdit: false,
   showSpecsModal: false,
   showCmdModal: false,
@@ -75,37 +76,51 @@
       <h1 class="text-xl font-bold tracking-tight">Devices &amp; Hardware Inventory</h1>
       <p class="text-xs nt-muted mt-0.5">Browse by detailed cards or full 14-column spreadsheet view. Click any row to inspect specs, launch RDP/SSH, or copy the zero-password agent.</p>
     </div>
-    <div class="flex flex-wrap items-center gap-2 self-start">
-      {% if duplicate_host_groups and duplicate_host_groups > 0 %}
-      <form method="post" action="/devices/deduplicate" class="inline"
-            onsubmit="return confirm('Merge {{ duplicate_host_groups }} duplicate hostname group(s), keeping the richest online entry?');">
-        <button type="submit"
-                class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border font-medium transition hover:opacity-90"
-                style="background-color: var(--nt-warn-bg); color: var(--nt-warn); border-color: var(--nt-border);">
-          <i data-lucide="git-merge" class="w-3.5 h-3.5"></i> Merge {{ duplicate_host_groups }} Duplicate(s)
+    <div class="flex items-center gap-2 shrink-0 self-start">
+      <div class="relative" @click.away="showTools = false">
+        <button type="button" @click="showTools = !showTools"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary whitespace-nowrap">
+          <i data-lucide="sliders-horizontal" class="w-3.5 h-3.5"></i>
+          Tools
+          {% if duplicate_host_groups and duplicate_host_groups > 0 %}
+            <span class="px-1.5 py-0.2 rounded-full text-[10px] font-semibold" style="background-color: var(--nt-warn-bg); color: var(--nt-warn);">{{ duplicate_host_groups }}</span>
+          {% endif %}
+          <i data-lucide="chevron-down" class="w-3 h-3 opacity-70"></i>
         </button>
-      </form>
-      {% endif %}
-      {% if current_user_role is not defined or current_user_role == 'admin' %}
-      <button type="button" @click="pushAgentsBulk()" :disabled="pushingAgents"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
-        <i data-lucide="send" class="w-3.5 h-3.5"></i>
-        <span x-text="pushingAgents ? 'Pushing Agents...' : 'Push Agent (PCs)'"></span>
-      </button>
-      {% endif %}
-      {% if current_user_role is not defined or current_user_role in ['admin', 'manager', 'technician'] %}
-      <button type="button" @click="syncSwitchPorts()" :disabled="syncingPorts"
-              class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
-        <i data-lucide="network" class="w-3.5 h-3.5"></i>
-        <span x-text="syncingPorts ? 'Syncing Ports...' : 'Sync Switch Ports'"></span>
-      </button>
-      {% endif %}
-      <a href="/devices/export?vlan_id={{ selected_vlan_id or '' }}&device_type={{ selected_type }}&status={{ selected_status }}&q={{ q | urlencode }}"
-         @click="addToast('Exporting 14-column workbook (.xlsx)...', 'info')"
-         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
-        <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export Excel
-      </a>
-      <button type="button" @click="showAdd = true" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
+        <div x-show="showTools" x-cloak
+             class="absolute right-0 mt-1.5 w-56 nt-card shadow-xl py-1.5 z-40 border nt-divider">
+          {% if duplicate_host_groups and duplicate_host_groups > 0 %}
+          <form method="post" action="/devices/deduplicate"
+                onsubmit="return confirm('Merge {{ duplicate_host_groups }} duplicate hostname group(s), keeping the richest online entry?');">
+            <button type="submit"
+                    class="w-full flex items-center gap-2 px-3 py-2 text-left text-xs nt-row-hover"
+                    style="color: var(--nt-warn);">
+              <i data-lucide="git-merge" class="w-3.5 h-3.5"></i> Merge {{ duplicate_host_groups }} Duplicate(s)
+            </button>
+          </form>
+          {% endif %}
+          {% if current_user_role is not defined or current_user_role == 'admin' %}
+          <button type="button" @click="showTools = false; pushAgentsBulk()" :disabled="pushingAgents"
+                  class="w-full flex items-center gap-2 px-3 py-2 text-left text-xs nt-row-hover">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+            <span x-text="pushingAgents ? 'Pushing Agents...' : 'Push Agent (PCs)'"></span>
+          </button>
+          {% endif %}
+          {% if current_user_role is not defined or current_user_role in ['admin', 'manager', 'technician'] %}
+          <button type="button" @click="showTools = false; syncSwitchPorts()" :disabled="syncingPorts"
+                  class="w-full flex items-center gap-2 px-3 py-2 text-left text-xs nt-row-hover">
+            <i data-lucide="network" class="w-3.5 h-3.5"></i>
+            <span x-text="syncingPorts ? 'Syncing Ports...' : 'Sync Switch Ports'"></span>
+          </button>
+          {% endif %}
+          <a href="/devices/export?vlan_id={{ selected_vlan_id or '' }}&device_type={{ selected_type }}&status={{ selected_status }}&q={{ q | urlencode }}"
+             @click="showTools = false; addToast('Exporting 14-column workbook (.xlsx)...', 'info')"
+             class="w-full flex items-center gap-2 px-3 py-2 text-left text-xs nt-row-hover">
+            <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5"></i> Export Excel (.xlsx)
+          </a>
+        </div>
+      </div>
+      <button type="button" @click="showAdd = true" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary whitespace-nowrap">
         <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Device
       </button>
     </div>
@@ -575,6 +590,30 @@
           {% endfor %}
         </tbody>
       </table>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if total_filtered is defined and total_filtered > 0 %}
+  {% set pg_qs = 'vlan_id=' ~ (selected_vlan_id or '') ~ '&device_type=' ~ selected_type ~ '&status=' ~ selected_status ~ '&agent=' ~ (selected_agent | default('All')) ~ '&completeness=' ~ selected_completeness ~ '&view=' ~ view_mode ~ '&q=' ~ (q | urlencode) %}
+  <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs nt-muted">
+    <div>
+      Showing <span class="font-mono font-semibold" style="color: var(--nt-text);">{{ page_start }}–{{ page_end }}</span>
+      of <span class="font-mono font-semibold" style="color: var(--nt-text);">{{ total_filtered }}</span> device(s)
+    </div>
+    <div class="flex items-center gap-1.5">
+      {% if per_page and per_page > 0 and total_pages > 1 %}
+        {% if page > 1 %}
+          <a href="/devices?{{ pg_qs }}&page={{ page - 1 }}&per_page={{ per_page }}" class="px-2.5 py-1 nt-btn-secondary">← Prev</a>
+        {% endif %}
+        <span class="px-2 py-1 font-mono text-[11px] nt-subtle-text">Page {{ page }} / {{ total_pages }}</span>
+        {% if page < total_pages %}
+          <a href="/devices?{{ pg_qs }}&page={{ page + 1 }}&per_page={{ per_page }}" class="px-2.5 py-1 nt-btn-secondary">Next →</a>
+        {% endif %}
+        <a href="/devices?{{ pg_qs }}&page=1&per_page=0" class="px-2.5 py-1 nt-btn-secondary">Show All</a>
+      {% elif per_page == 0 and total_filtered > 50 %}
+        <a href="/devices?{{ pg_qs }}&page=1&per_page=50" class="px-2.5 py-1 nt-btn-secondary">Paginate (50/page)</a>
+      {% endif %}
     </div>
   </div>
   {% endif %}
