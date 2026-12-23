@@ -6480,6 +6480,121 @@ async def push_remote_agent_to_device(
     return _redirect("/devices", err=detail)
 
 
+@app.post("/api/devices/push-remote-agent-bulk")
+async def push_remote_agent_bulk(
+    request: Request,
+    current_user: dict = Depends(require_roles("admin")),
+    db: Session = Depends(get_db),
+):
+    """Admin-only bulk SMB push of NetTrack_Remote_Agent.ps1 to online Windows PCs."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    body = {}
+    try:
+        raw = await request.body()
+        if raw:
+            body = json.loads(raw)
+    except Exception:
+        body = {}
+
+    vlan_id_filter = body.get("vlan_id")
+    only_missing = bool(body.get("only_missing", True))
+    max_limit = max(1, min(int(body.get("limit") or 200), 500))
+
+    server_ip = _get_server_lan_ip()
+    port = request.url.port or 8008
+    token = _get_or_create_remote_token(db)
+    ps1_content = build_remote_agent_ps1(server_ip, port, token)
+    global_creds = _get_global_creds(db)
+
+    q = (
+        db.query(Device)
+        .options(joinedload(Device.vlan))
+        .filter(
+            Device.device_type == "PC",
+            Device.status == "Online",
+            Device.ip_address.isnot(None),
+            Device.ip_address != "",
+        )
+        .order_by(Device.ip_address.asc())
+    )
+    if vlan_id_filter:
+        q = q.filter(Device.vlan_id == int(vlan_id_filter))
+
+    candidates = q.limit(max_limit).all()
+    jobs = []
+    skipped_connected = 0
+    for dev in candidates:
+        if dev.ip_address.strip() == server_ip:
+            skipped_connected += 1
+            continue
+        already_live = bool(
+            remote_hub.get_agent(dev.id) is not None
+            or relay.is_online(dev.ip_address)
+        )
+        if only_missing and already_live:
+            skipped_connected += 1
+            continue
+        creds = resolve_credential_candidates(
+            device=dev, vlan=dev.vlan, global_creds=global_creds
+        )
+        jobs.append((dev.id, dev.hostname, dev.ip_address.strip(), dev.domain_workgroup, creds))
+
+    def _run_one(item):
+        dev_id, hostname, ip_addr, dom, creds = item
+        ok, detail = push_remote_agent_sync(
+            ip_addr,
+            creds,
+            ps1_content,
+            hostname_hint=hostname,
+            domain_hint=dom,
+        )
+        return {
+            "device_id": dev_id,
+            "hostname": hostname,
+            "ip_address": ip_addr,
+            "ok": bool(ok),
+            "detail": detail,
+        }
+
+    def _run_batch():
+        if not jobs:
+            return []
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return list(pool.map(_run_one, jobs))
+
+    results = await asyncio.to_thread(_run_batch)
+    succeeded = sum(1 for r in results if r["ok"])
+    failed = len(results) - succeeded
+
+    log_audit_event(
+        db,
+        "REMOTE_AGENT_BULK_PUSH",
+        user=current_user,
+        request=request,
+        status="success" if failed == 0 else "error",
+        details={
+            "targeted": len(jobs),
+            "skipped_connected": skipped_connected,
+            "succeeded": succeeded,
+            "failed": failed,
+            "only_missing": only_missing,
+            "vlan_id": vlan_id_filter,
+        },
+    )
+
+    return JSONResponse(
+        {
+            "ok": True,
+            "targeted": len(jobs),
+            "skipped_connected": skipped_connected,
+            "succeeded": succeeded,
+            "failed": failed,
+            "results": results,
+        }
+    )
+
+
 @app.get("/api/remote/agents")
 def api_remote_agents():
     """Return all currently connected IP-keyed remote client agents."""

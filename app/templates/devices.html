@@ -9,6 +9,29 @@
   showCmdModal: false,
   showRdpModal: false,
   syncingPorts: false,
+  pushingAgents: false,
+  async pushAgentsBulk() {
+    if (!confirm('Push Live Remote Agent to all online Windows PCs without an active agent?\n\nUses your saved Vault admin credentials over SMB (C$).')) return;
+    this.pushingAgents = true;
+    try {
+      const resp = await fetch('/api/devices/push-remote-agent-bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ only_missing: true }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        addToast(data.detail || ('Bulk push failed (HTTP ' + resp.status + ')'), 'error');
+        return;
+      }
+      const msg = 'Agent push: ' + (data.succeeded || 0) + '/' + (data.targeted || 0) + ' succeeded, ' + (data.failed || 0) + ' failed (' + (data.skipped_connected || 0) + ' already connected/skipped).';
+      window.location.href = '/devices?msg=' + encodeURIComponent(msg);
+    } catch (e) {
+      addToast(e.message || 'Bulk agent push failed.', 'error');
+    } finally {
+      this.pushingAgents = false;
+    }
+  },
   async syncSwitchPorts() {
     this.syncingPorts = true;
     try {
@@ -62,6 +85,13 @@
           <i data-lucide="git-merge" class="w-3.5 h-3.5"></i> Merge {{ duplicate_host_groups }} Duplicate(s)
         </button>
       </form>
+      {% endif %}
+      {% if current_user_role is not defined or current_user_role == 'admin' %}
+      <button type="button" @click="pushAgentsBulk()" :disabled="pushingAgents"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="send" class="w-3.5 h-3.5"></i>
+        <span x-text="pushingAgents ? 'Pushing Agents...' : 'Push Agent (PCs)'"></span>
+      </button>
       {% endif %}
       {% if current_user_role is not defined or current_user_role in ['admin', 'manager', 'technician'] %}
       <button type="button" @click="syncSwitchPorts()" :disabled="syncingPorts"
