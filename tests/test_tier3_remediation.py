@@ -16,9 +16,19 @@ def client(tmp_path_factory):
     os.environ["AUTO_SEED"] = "true"
     os.environ["DISABLE_TELEGRAM_POLLING"] = "true"
 
+    from app.database import SessionLocal
     from app.main import app
+    from app.models import AppSetting
 
     with TestClient(app) as c:
+        db = SessionLocal()
+        try:
+            row = db.query(AppSetting).filter(AppSetting.key == "admin_auth_enabled").first()
+            if row is not None:
+                row.value = "false"
+                db.commit()
+        finally:
+            db.close()
         yield c
 
 
