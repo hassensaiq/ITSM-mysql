@@ -931,11 +931,18 @@ def _get_global_vault(db: Session) -> dict:
 def _get_global_creds(db: Session) -> List[tuple]:
     s = _get_settings(db)
     out = []
+    seen = set()
     for _key, u_key, p_key, label, _hint in GLOBAL_VAULT_SLOTS:
         u = (s.get(u_key) or "").strip()
         p = decrypt_secret(s.get(p_key))
-        if u and p:
+        if u and p and (u, p) not in seen:
+            seen.add((u, p))
             out.append((u, p, label))
+    # Legacy fallback slot saved as global_tertiary_*
+    tu = (s.get("global_tertiary_user") or "").strip()
+    tp = decrypt_secret(s.get("global_tertiary_password_enc"))
+    if tu and tp and (tu, tp) not in seen:
+        out.append((tu, tp, "Global Switch / Linux SSH Admin (Legacy Tertiary)"))
     return out
 
 
