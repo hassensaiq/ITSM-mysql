@@ -2,6 +2,7 @@
 
 import logging
 import re
+import socket
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Dict, List, Optional, Tuple
@@ -324,6 +325,153 @@ def _connect_sg_cbs_none_shell(ip: str, username: str, password: str, ssh_port: 
     return None
 
 
+def _strip_telnet_iac(raw: bytes, sock: socket.socket) -> str:
+    """Strip Telnet IAC negotiation bytes and refuse options cleanly (WONT/DONT)."""
+    out = bytearray()
+    i = 0
+    n = len(raw)
+    while i < n:
+        b = raw[i]
+        if b == 0xFF and i + 1 < n:
+            cmd = raw[i + 1]
+            if cmd in (0xFB, 0xFC, 0xFD, 0xFE) and i + 2 < n:  # WILL/WONT/DO/DONT
+                opt = raw[i + 2]
+                if cmd == 0xFD:  # DO -> WONT
+                    try:
+                        sock.sendall(bytes((0xFF, 0xFC, opt)))
+                    except OSError:
+                        pass
+                elif cmd == 0xFB:  # WILL -> DONT
+                    try:
+                        sock.sendall(bytes((0xFF, 0xFE, opt)))
+                    except OSError:
+                        pass
+                i += 3
+                continue
+            if cmd == 0xFA:  # SB ... IAC SE
+                j = i + 2
+                while j + 1 < n and not (raw[j] == 0xFF and raw[j + 1] == 0xF0):
+                    j += 1
+                i = j + 2
+                continue
+            i += 2
+            continue
+        out.append(b)
+        i += 1
+    return out.decode("utf-8", errors="replace")
+
+
+def _telnet_read_until(sock: socket.socket, patterns: Tuple[str, ...], timeout: float = 5.0) -> str:
+    deadline = time.time() + timeout
+    buf = ""
+    while time.time() < deadline:
+        try:
+            sock.settimeout(max(0.2, min(1.0, deadline - time.time())))
+            chunk = sock.recv(8192)
+            if not chunk:
+                break
+            buf += _strip_telnet_iac(chunk, sock)
+            low = buf.lower()
+            if any(p in low for p in patterns):
+                break
+        except socket.timeout:
+            if buf:
+                low = buf.lower()
+                if any(p in low for p in patterns):
+                    break
+        except OSError:
+            break
+    return buf
+
+
+def _fetch_switch_mac_table_telnet(
+    ip: str,
+    credentials: List[Tuple[str, str, str]],
+    telnet_port: int = 23,
+    timeout: float = 5.0,
+) -> Tuple[bool, Optional[str], str]:
+    """Strictly read-only Telnet fallback (port 23) when SSH port 22 is unreachable."""
+    last_err = ""
+    for username, password, _src in credentials:
+        sock = None
+        try:
+            sock = socket.create_connection((ip, telnet_port), timeout=timeout)
+            banner = _telnet_read_until(sock, ("username:", "user name:", "login:", "password:"), timeout=4.0)
+            if not banner:
+                last_err = f"Telnet port {telnet_port} returned empty banner."
+                continue
+
+            low = banner.lower()
+            if "username:" in low or "user name:" in low or "login:" in low:
+                sock.sendall((username + "\r\n").encode("utf-8", errors="ignore"))
+                pw_prompt = _telnet_read_until(sock, ("password:",), timeout=4.0)
+                if "password:" not in pw_prompt.lower():
+                    last_err = "Telnet password prompt not received."
+                    continue
+
+            sock.sendall((password + "\r\n").encode("utf-8", errors="ignore"))
+            after = _telnet_read_until(
+                sock,
+                (">", "#", "login invalid", "authentication failed", "bad password", "access denied"),
+                timeout=4.5,
+            )
+            alow = after.lower()
+            if any(err in alow for err in ("login invalid", "authentication failed", "bad password", "access denied")):
+                last_err = "Telnet authentication failed."
+                continue
+            if ">" not in after and "#" not in after:
+                last_err = "Telnet shell prompt not received."
+                continue
+
+            prompt_host: Optional[str] = None
+            for line in reversed(after.splitlines()):
+                m_prompt = re.match(r"^\s*([A-Za-z0-9_.-]{2,48})[#>]\s*$", line.strip())
+                if m_prompt:
+                    prompt_host = m_prompt.group(1)
+                    break
+
+            combined = ""
+            # Strictly read-only commands only — never send configuration commands
+            for cmd in ("terminal length 0", "show mac address-table", "show mac-address", "show power inline"):
+                sock.sendall((cmd + "\r\n").encode("utf-8", errors="ignore"))
+                out = ""
+                deadline = time.time() + 5.0
+                more_sent = 0
+                while time.time() < deadline:
+                    chunk = _telnet_read_until(sock, ("--more--", "more:", "\n"), timeout=1.0)
+                    if not chunk:
+                        break
+                    out += chunk
+                    if ("--more--" in chunk.lower() or "more:" in chunk.lower()) and more_sent < 12:
+                        sock.sendall(b" ")
+                        more_sent += 1
+                        continue
+                    stripped_tail = out.rstrip()
+                    if stripped_tail.endswith("#") or stripped_tail.endswith(">"):
+                        break
+                combined += "\n" + out
+
+            try:
+                sock.sendall(b"exit\r\n")
+            except OSError:
+                pass
+            if MAC_TOKEN_RE.search(combined):
+                return True, prompt_host, combined
+            last_err = "Telnet connected but no MAC entries returned."
+        except OSError as exc:
+            last_err = f"Telnet error: {exc}"
+            break
+        except Exception as exc:
+            last_err = f"Telnet error: {exc}"
+        finally:
+            if sock is not None:
+                try:
+                    sock.close()
+                except Exception:
+                    pass
+    return False, None, last_err
+
+
 def fetch_switch_mac_table_ssh(
     ip: str,
     credentials: List[Tuple[str, str, str]],
@@ -374,6 +522,18 @@ def fetch_switch_mac_table_ssh(
                     client.close()
                 except Exception:
                     pass
+
+    ssh_unreachable = (
+        "unable to connect to port" in last_err.lower()
+        or "connection refused" in last_err.lower()
+        or "timed out" in last_err.lower()
+    )
+    if ssh_unreachable and credentials:
+        t_ok, t_host, t_out = _fetch_switch_mac_table_telnet(ip, credentials)
+        if t_ok:
+            return True, t_host, t_out
+        if t_out:
+            last_err = f"{last_err} | {t_out}"
 
     return False, None, last_err
 
