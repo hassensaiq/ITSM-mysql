@@ -38,6 +38,10 @@
       <a href="/topology" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary">
         <i data-lucide="git-fork" class="w-3.5 h-3.5"></i> Open Topology Map
       </a>
+      <a href="https://gitdiagram.com/hassensaiq/itsm-mysql" target="_blank" rel="noopener noreferrer"
+         class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-secondary">
+        <i data-lucide="workflow" class="w-3.5 h-3.5"></i> Open Live Diagram
+      </a>
     </div>
   </div>
 
@@ -51,6 +55,26 @@
     <a href="#security-roles" class="px-2.5 py-1 nt-btn-secondary">Roles &amp; Audit Logs</a>
     <a href="#faq" class="px-2.5 py-1 nt-btn-secondary">Troubleshooting / FAQ</a>
   </div>
+
+  <!-- Interactive Codebase Architecture Card (GitDiagram) -->
+  <section id="system-architecture" class="nt-card p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+           x-show="matches($el, 'gitdiagram architecture diagram codebase repo github modules routers')">
+    <div class="space-y-1">
+      <div class="flex items-center gap-2">
+        <i data-lucide="workflow" class="w-4 h-4" style="color: var(--nt-accent-text);"></i>
+        <h2 class="text-sm font-bold">System Architecture (GitDiagram)</h2>
+        <span class="px-1.5 py-0.5 rounded text-[10px] font-mono"
+              style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">hassensaiq/ITSM-mysql</span>
+      </div>
+      <p class="text-xs nt-muted leading-relaxed">
+        Interactive visual diagram of the NetTrack FastAPI backend, MySQL models, routers, WebSocket remote agent, and integrations. Opens in a new tab (<span class="font-mono">gitdiagram.com</span> disallows inline iframe embedding).
+      </p>
+    </div>
+    <a href="https://gitdiagram.com/hassensaiq/itsm-mysql" target="_blank" rel="noopener noreferrer"
+       class="inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs nt-btn-primary shrink-0">
+      <i data-lucide="external-link" class="w-3.5 h-3.5"></i> Open Live Diagram →
+    </a>
+  </section>
 
   <!-- 1. Hospital Campus & VLAN Quick Reference -->
   <section id="campus-map" class="nt-card p-5 space-y-3"
