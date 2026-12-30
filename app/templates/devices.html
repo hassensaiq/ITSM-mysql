@@ -527,8 +527,17 @@
 
                 {% if d.device_type in ['Switch', 'Router', 'Server', 'Access Point'] %}
                   <a href="ssh://{{ d.ip_address }}:{{ d.ssh_port or 22 }}"
-                     class="px-2 py-1 text-[11px] nt-btn-secondary">
-                    SSH
+                     title="Open SSH (encrypted, port {{ d.ssh_port or 22 }})"
+                     class="inline-flex items-center gap-1 px-2 py-1 text-[11px] nt-btn-secondary">
+                    <i data-lucide="lock" class="w-3 h-3"></i> SSH
+                  </a>
+                {% endif %}
+                {% if d.device_type in ['Switch', 'Router', 'Access Point'] %}
+                  <a href="telnet://{{ d.ip_address }}:23"
+                     title="Open Telnet (unencrypted, port 23)"
+                     class="inline-flex items-center gap-1 px-2 py-1 text-[11px] rounded-md border font-medium transition hover:opacity-90"
+                     style="background-color: var(--nt-warn-bg); color: var(--nt-warn); border-color: var(--nt-border);">
+                    <i data-lucide="terminal" class="w-3 h-3"></i> Telnet
                   </a>
                 {% endif %}
 
