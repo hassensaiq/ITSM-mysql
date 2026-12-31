@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Help &amp; User Guide — NetTrack Server{% endblock %}
+{% block title %}Help &amp; User Guide — Halah Hospital ITSM-MySQL{% endblock %}
 
 {% block content %}
 <div class="space-y-5"
@@ -17,15 +17,15 @@
   <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 pb-4 border-b nt-divider">
     <div>
       <div class="flex flex-wrap items-center gap-2.5">
-        <h1 class="text-xl font-bold tracking-tight">NetTrack Help &amp; User Guide</h1>
+        <h1 class="text-xl font-bold tracking-tight">Halah Hospital Help &amp; User Guide</h1>
         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium"
               style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">
           <i data-lucide="book-open" class="w-3 h-3"></i>
-          ALSAIQ IT Ops Handbook
+          Halah Hospital IT Handbook
         </span>
       </div>
       <p class="text-xs nt-muted mt-0.5">
-        Everything staff, technicians, managers, and administrators need to understand how NetTrack Server works day to day.
+        Everything staff, technicians, managers, and administrators need to understand how Halah Hospital ITSM-MySQL works day to day.
       </p>
     </div>
 
@@ -63,7 +63,7 @@
       <a href="/topology" class="text-xs font-medium hover:underline" style="color: var(--nt-accent-text);">View Live Diagram &amp; Map →</a>
     </div>
     <p class="text-xs nt-muted leading-relaxed">
-      NetTrack organizes the hospital network into five data VLANs, a dedicated VoIP subnet, and a management switch subnet. You can view the full visual architecture diagram (with click-to-zoom lightbox and download) at <a href="/topology" class="font-mono hover:underline" style="color: var(--nt-accent-text);">/topology</a>.
+      Halah Hospital ITSM organizes the hospital network into data VLANs, a dedicated VoIP subnet, and a management switch subnet. You can view the full visual architecture diagram (with click-to-zoom lightbox and download) at <a href="/topology" class="font-mono hover:underline" style="color: var(--nt-accent-text);">/topology</a>.
     </p>
     <div class="overflow-x-auto rounded-md border nt-divider">
       <table class="min-w-full text-xs">
@@ -104,7 +104,7 @@
             <td class="px-3 py-2 font-semibold">Server Room</td>
             <td class="px-3 py-2 font-mono">VLAN 10</td>
             <td class="px-3 py-2 font-mono" style="color: var(--nt-accent-text);">192.168.10.0/24</td>
-            <td class="px-3 py-2 nt-muted">Core servers &amp; NetTrack ITSM host (<span class="font-mono">192.168.10.58:8008</span>)</td>
+            <td class="px-3 py-2 nt-muted">Core servers &amp; Halah Hospital ITSM host (<span class="font-mono">192.168.10.58:8008</span>)</td>
           </tr>
           <tr class="nt-row-hover">
             <td class="px-3 py-2 font-semibold">IP Telephony (Voice)</td>
@@ -235,7 +235,7 @@
     <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
       <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
         <div class="font-semibold">Live Screen (No Kick)</div>
-        <p class="nt-muted leading-relaxed">Uses NetTrack's outbound native Windows WebSocket agent (<span class="font-mono">NetTrack_Remote_Agent.ps1</span>) so technicians can view and assist the logged-in user without disconnecting their session or opening inbound firewall ports.</p>
+        <p class="nt-muted leading-relaxed">Uses Halah Hospital's outbound native Windows WebSocket agent (<span class="font-mono">NetTrack_Remote_Agent.ps1</span>) so technicians can view and assist the logged-in user without disconnecting their session or opening inbound firewall ports.</p>
       </div>
       <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
         <div class="font-semibold">Per-PC File Transfer</div>
@@ -243,7 +243,7 @@
       </div>
       <div class="rounded-md border nt-divider p-3.5 space-y-1.5" style="background-color: var(--nt-subtle);">
         <div class="font-semibold">Private Drop Box (/drop)</div>
-        <p class="nt-muted leading-relaxed">Anyone on the LAN can send files one-way via <span class="font-mono">/drop</span>. The <strong>Drop Inbox</strong> (<span class="font-mono">/drop/inbox</span>) is strictly locked to <span class="font-mono">localhost</span> on the NetTrack server PC.</p>
+        <p class="nt-muted leading-relaxed">Anyone on the LAN can send files one-way via <span class="font-mono">/drop</span>. The <strong>Drop Inbox</strong> (<span class="font-mono">/drop/inbox</span>) is strictly locked to <span class="font-mono">localhost</span> on the Halah Hospital ITSM server PC.</p>
       </div>
     </div>
   </section>
@@ -309,7 +309,7 @@
         <p class="nt-muted mt-1">Only switches accepting the saved SSH credential respond (currently 13 switches including Building C &amp; Core). For switches with a different password, edit that switch directly under <a href="/devices" class="hover:underline" style="color: var(--nt-accent-text);">/devices</a> or update <a href="/vault" class="hover:underline" style="color: var(--nt-accent-text);">/vault</a>, then click <strong>Sync Switch Ports</strong> again. All switch SSH commands are strictly read-only.</p>
       </div>
       <div class="rounded-md border nt-divider p-3" style="background-color: var(--nt-subtle);">
-        <div class="font-semibold">How do I check if NetTrack Server is healthy?</div>
+        <div class="font-semibold">How do I check if Halah Hospital ITSM-MySQL is healthy?</div>
         <p class="nt-muted mt-1">Open <a href="/health" target="_blank" rel="noopener" class="font-mono hover:underline" style="color: var(--nt-accent-text);">/health</a> — it returns <span class="font-mono">{"status":"ok"}</span> when the server and database are up.</p>
       </div>
     </div>

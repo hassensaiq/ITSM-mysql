@@ -1,0 +1,21 @@
+{
+  "name": "Halah Hospital ITSM-MySQL",
+  "short_name": "Halah ITSM",
+  "description": "مستشفى هالة • نفس الرعاية • يدًا بيد — Hospital IT Service Management & MySQL Operations Console",
+  "start_url": "/dashboard",
+  "display": "standalone",
+  "background_color": "#0E1726",
+  "theme_color": "#1C9391",
+  "icons": [
+    {
+      "src": "/static/brand/halah_favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "/static/brand/halah_mark.svg",
+      "sizes": "64x64",
+      "type": "image/svg+xml"
+    }
+  ]
+}

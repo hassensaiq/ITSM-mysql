@@ -1,4 +1,4 @@
-"""External push alert dispatcher for NetTrack (Telegram, Teams/Slack/Discord Webhooks, SMTP Email).
+"""External push alert dispatcher for Halah Hospital ITSM-MySQL (Telegram, Teams/Slack/Discord Webhooks, SMTP Email).
 
 Zero third-party dependencies: uses Python stdlib `urllib.request` and `smtplib`.
 Includes per-alert-key cooldown throttling so recurring background scans do not spam channels.
@@ -47,7 +47,7 @@ def _post_json(url: str, payload: dict, timeout: float = 8.0) -> Tuple[bool, str
         method="POST",
         headers={
             "Content-Type": "application/json; charset=utf-8",
-            "User-Agent": "NetTrack-Alerts/1.0",
+            "User-Agent": "HalahHospital-ITSM-Alerts/1.0",
         },
     )
     try:
@@ -62,7 +62,7 @@ def _post_json(url: str, payload: dict, timeout: float = 8.0) -> Tuple[bool, str
 
 def send_telegram(bot_token: str, chat_id: str, title: str, message: str, severity: str = "warning") -> Tuple[bool, str]:
     icon = {"critical": "🔴", "warning": "🟡", "info": "🔵", "ok": "🟢"}.get(severity, "🔔")
-    text = f"{icon} NetTrack Alert — {title}\n\n{message}"
+    text = f"{icon} Halah Hospital ITSM Alert — {title}\n\n{message}"
     url = f"https://api.telegram.org/bot{bot_token.strip()}/sendMessage"
     return _post_json(url, {"chat_id": chat_id.strip(), "text": text})
 
@@ -74,7 +74,7 @@ def send_webhook(webhook_url: str, title: str, message: str, severity: str = "wa
 
     if "discord.com/api/webhooks" in lower or "discordapp.com/api/webhooks" in lower:
         payload = {
-            "username": "NetTrack Ops",
+            "username": "Halah Hospital ITSM",
             "embeds": [
                 {
                     "title": f"[{severity.upper()}] {title}",
@@ -89,14 +89,14 @@ def send_webhook(webhook_url: str, title: str, message: str, severity: str = "wa
             "@type": "MessageCard",
             "@context": "http://schema.org/extensions",
             "themeColor": color_hex,
-            "summary": f"NetTrack: {title}",
+            "summary": f"Halah Hospital ITSM: {title}",
             "title": f"[{severity.upper()}] {title}",
             "text": message,
         }
     else:
         # Slack / generic JSON webhook
         payload = {
-            "text": f"*[NetTrack {severity.upper()}] {title}*\n{message}",
+            "text": f"*[Halah Hospital ITSM {severity.upper()}] {title}*\n{message}",
             "title": title,
             "message": message,
             "severity": severity,
@@ -121,10 +121,10 @@ def send_smtp_email(
         return False, "No recipient email addresses configured."
 
     msg = EmailMessage()
-    msg["Subject"] = f"[NetTrack {severity.upper()}] {title}"
+    msg["Subject"] = f"[Halah Hospital ITSM {severity.upper()}] {title}"
     msg["From"] = from_addr.strip() or username.strip() or "nettrack@localhost"
     msg["To"] = ", ".join(recipients)
-    msg.set_content(f"NetTrack Infrastructure & Service Desk Alert\n\nSeverity: {severity.upper()}\nEvent: {title}\n\n{message}\n")
+    msg.set_content(f"Halah Hospital ITSM-MySQL Alert\n\nSeverity: {severity.upper()}\nEvent: {title}\n\n{message}\n")
 
     try:
         if port == 465:

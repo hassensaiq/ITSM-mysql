@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}IT Staff Users — NetTrack{% endblock %}
+{% block title %}User Directory — Halah Hospital ITSM-MySQL{% endblock %}
 
 {% block content %}
 <div x-data="{
@@ -17,7 +17,7 @@
     <div class="flex flex-wrap items-center gap-2 self-start">
       {% if admin_auth_enabled %}
         <form method="post" action="/users/toggle-auth" class="inline"
-              onsubmit="return confirm('Disable login lock and reopen NetTrack to the LAN?');">
+              onsubmit="return confirm('Disable login lock and reopen Halah Hospital ITSM to the LAN?');">
           <input type="hidden" name="enable" value="false" />
           <button type="submit" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-danger">
             <i data-lucide="lock-open" class="w-3.5 h-3.5"></i> Disable Login Lock

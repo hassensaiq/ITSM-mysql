@@ -3,18 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{% block title %}ALSAIQ IT Solutions — NetTrack Ops{% endblock %}</title>
-  <link rel="icon" type="image/png" href="/static/brand/favicon.png" />
+  <title>{% block title %}Halah Hospital — ITSM-MySQL{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/brand/halah_favicon.svg" />
+  <link rel="manifest" href="/static/brand/site.webmanifest" />
+  <meta name="theme-color" content="#1C9391" />
+  <meta property="og:title" content="Halah Hospital ITSM-MySQL" />
+  <meta property="og:description" content="مستشفى هالة • نفس الرعاية • يدًا بيد — Hospital IT Service Management & MySQL Operations Console" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script>
     (function () {
       const saved = localStorage.getItem('nettrack-theme');
-      if (saved === 'dark') {
-        document.documentElement.classList.add('dark');
-      } else {
+      if (saved === 'light') {
         document.documentElement.classList.remove('dark');
+      } else {
+        document.documentElement.classList.add('dark');
       }
     })();
   </script>
@@ -42,23 +46,29 @@
     .htmx-request.htmx-indicator { display: inline-flex; }
 
     :root {
-      --nt-canvas: #F2F7FC;
+      --bg-canvas-dark: #0E1726;
+      --brand-navy: #16243D;
+      --brand-teal: #1C9391;
+      --brand-mint: #52C2BA;
+      --surface-white: #FFFFFF;
+
+      --nt-canvas: #F3F8F8;
       --nt-sidebar: #FFFFFF;
       --nt-surface: #FFFFFF;
-      --nt-subtle: #F6FAFE;
-      --nt-hover: #E6F2FB;
-      --nt-active: rgba(0, 149, 218, 0.11);
-      --nt-border: #D8E7F4;
-      --nt-border-strong: #B6D2E9;
-      --nt-text: #0A192F;
-      --nt-text-2: #365271;
-      --nt-text-3: #647F9E;
-      --nt-accent: #0088CC;
-      --nt-accent-hover: #006EA8;
-      --nt-accent-soft: #E5F6FE;
-      --nt-accent-text: #0077B6;
-      --nt-cyan: #00B4F0;
-      --nt-navy: #0A192F;
+      --nt-subtle: #F7FBFB;
+      --nt-hover: #E6F4F3;
+      --nt-active: rgba(28, 147, 145, 0.12);
+      --nt-border: #D4E6E5;
+      --nt-border-strong: #B0CFCE;
+      --nt-text: #16243D;
+      --nt-text-2: #3A516E;
+      --nt-text-3: #647D96;
+      --nt-accent: #1C9391;
+      --nt-accent-hover: #157876;
+      --nt-accent-soft: #E3F6F5;
+      --nt-accent-text: #167A78;
+      --nt-cyan: #52C2BA;
+      --nt-navy: #16243D;
       --nt-ok: #059669;
       --nt-ok-bg: #ECFDF5;
       --nt-ok-dot: #10B981;
@@ -71,23 +81,23 @@
     }
 
     html.dark {
-      --nt-canvas: #061120;
-      --nt-sidebar: #0A192F;
-      --nt-surface: #0D2038;
-      --nt-subtle: #112844;
-      --nt-hover: #173456;
-      --nt-active: rgba(0, 194, 255, 0.15);
-      --nt-border: #193554;
-      --nt-border-strong: #264B73;
-      --nt-text: #F0F7FF;
-      --nt-text-2: #9BB8D4;
-      --nt-text-3: #6A89A8;
-      --nt-accent: #00B4F0;
-      --nt-accent-hover: #22D3EE;
-      --nt-accent-soft: rgba(0, 180, 240, 0.16);
-      --nt-accent-text: #38D4FF;
-      --nt-cyan: #22D3EE;
-      --nt-navy: #0A192F;
+      --nt-canvas: #0E1726;
+      --nt-sidebar: #111D30;
+      --nt-surface: #16243D;
+      --nt-subtle: #1B2C49;
+      --nt-hover: #213659;
+      --nt-active: rgba(82, 194, 186, 0.16);
+      --nt-border: #24385A;
+      --nt-border-strong: #324D78;
+      --nt-text: #F2F7FA;
+      --nt-text-2: #A6BCCE;
+      --nt-text-3: #708AA3;
+      --nt-accent: #1C9391;
+      --nt-accent-hover: #52C2BA;
+      --nt-accent-soft: rgba(28, 147, 145, 0.22);
+      --nt-accent-text: #52C2BA;
+      --nt-cyan: #52C2BA;
+      --nt-navy: #16243D;
       --nt-ok: #34D399;
       --nt-ok-bg: rgba(16, 185, 129, 0.14);
       --nt-ok-dot: #10B981;
@@ -165,11 +175,11 @@
       bottom: 6px;
       width: 3px;
       border-radius: 2px;
-      background: linear-gradient(180deg, #00B4F0 0%, #0A5E9E 100%);
+      background: linear-gradient(180deg, #52C2BA 0%, #1C9391 100%);
     }
 
     .nt-btn-primary {
-      background: linear-gradient(135deg, #0A3D6B 0%, #0077C2 55%, #00B4F0 100%);
+      background: linear-gradient(135deg, #16243D 0%, #1C9391 100%);
       color: #FFFFFF;
       border: 1px solid transparent;
       border-radius: 6px;
@@ -177,8 +187,8 @@
       transition: filter 0.12s, transform 0.08s;
     }
     html.dark .nt-btn-primary {
-      background: linear-gradient(135deg, #009CE0 0%, #22D3EE 100%);
-      color: #061120;
+      background: linear-gradient(135deg, #1C9391 0%, #52C2BA 100%);
+      color: #0E1726;
       font-weight: 600;
     }
     .nt-btn-primary:hover {
@@ -311,16 +321,17 @@
          class="fixed inset-y-0 left-0 z-40 w-60 nt-sidebar flex flex-col transition-transform duration-150 ease-out">
     <div class="h-16 px-3.5 py-2.5 border-b nt-divider flex items-center justify-between">
       <a href="/dashboard" class="flex items-center gap-2.5 min-w-0">
-        <span class="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 p-1 shadow-sm"
-              style="background-color: #FFFFFF; border: 1px solid var(--nt-border);">
-          <img src="/static/brand/logo_mark.png" alt="ALSAIQ IT Solutions" class="w-full h-full object-contain" />
+        <span class="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0 shadow-sm overflow-hidden">
+          <img src="/static/brand/halah_mark.svg" alt="Halah Hospital" class="w-full h-full object-contain" />
         </span>
         <div class="leading-tight min-w-0">
           <div class="font-bold text-sm tracking-tight flex items-center gap-1.5" style="color: var(--nt-text);">
-            <span>ALSAI<span style="color: var(--nt-cyan);">Q</span></span>
-            <span class="px-1.5 py-0.2 text-[9px] font-semibold uppercase rounded" style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">IT Ops</span>
+            <span>Halah <span style="color: var(--brand-mint, #52C2BA);">Hospital</span></span>
           </div>
-          <div class="text-[10px] nt-subtle-text truncate">IT Solutions • الصائغ لتقنية المعلومات</div>
+          <div class="flex items-center gap-1.5 mt-0.5">
+            <span class="px-1.5 py-0.2 text-[9px] font-semibold uppercase rounded" style="background-color: var(--nt-accent-soft); color: var(--nt-accent-text);">ITSM • MySQL</span>
+            <span class="text-[10px] nt-subtle-text truncate">مستشفى هالة</span>
+          </div>
         </div>
       </a>
       <button @click="sidebarOpen = false" class="lg:hidden p-1 rounded nt-muted hover:opacity-80">
@@ -331,7 +342,7 @@
     <nav class="p-2.5 space-y-5 flex-1 overflow-y-auto">
       {% if current_user_role is not defined or current_user_role != 'viewer' %}
       <div>
-        <div class="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Infrastructure</div>
+        <div class="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider nt-subtle-text">Hospital IT Operations</div>
         <div class="space-y-0.5">
           <a href="/dashboard" class="nt-nav-item {{ 'active' if active_page == 'dashboard' else '' }}">
             <span class="flex items-center gap-2.5">
@@ -342,8 +353,8 @@
 
           <a href="/vlans" class="nt-nav-item {{ 'active' if active_page == 'vlans' else '' }}">
             <span class="flex items-center gap-2.5">
-              <i data-lucide="layers" class="w-4 h-4"></i>
-              VLANs &amp; IPAM
+              <i data-lucide="database" class="w-4 h-4"></i>
+              Hospital MySQL Monitor
             </span>
             {% if nav_counts is defined %}
               <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.vlans }}</span>
@@ -360,7 +371,7 @@
           <a href="/devices" class="nt-nav-item {{ 'active' if active_page == 'devices' else '' }}">
             <span class="flex items-center gap-2.5">
               <i data-lucide="monitor" class="w-4 h-4"></i>
-              Devices &amp; Inventory
+              CMDB / Asset Tracking
             </span>
             {% if nav_counts is defined %}
               <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.devices }}</span>
@@ -387,7 +398,7 @@
           <a href="/tickets" class="nt-nav-item {{ 'active' if active_page == 'tickets' else '' }}">
             <span class="flex items-center gap-2.5">
               <i data-lucide="inbox" class="w-4 h-4"></i>
-              Support Tickets
+              Incident Management
             </span>
             {% if nav_counts is defined %}
               <span class="font-mono text-[11px] px-1.5 py-0.5 rounded font-semibold tabular-nums"
@@ -400,7 +411,7 @@
           <a href="/kb" class="nt-nav-item {{ 'active' if active_page == 'kb' else '' }}">
             <span class="flex items-center gap-2.5">
               <i data-lucide="book-open" class="w-4 h-4"></i>
-              Knowledge Base
+              SLA &amp; Performance
             </span>
             {% if nav_counts is defined and nav_counts.kb is defined %}
               <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.kb }}</span>
@@ -417,15 +428,15 @@
 
           <a href="/submit-ticket" target="_blank" rel="noopener" class="nt-nav-item">
             <span class="flex items-center gap-2.5">
-              <i data-lucide="external-link" class="w-4 h-4"></i>
-              Client Portal
+              <i data-lucide="layout-grid" class="w-4 h-4"></i>
+              Service Catalog
             </span>
           </a>
 
           <a href="/help" class="nt-nav-item {{ 'active' if active_page == 'help' else '' }}">
             <span class="flex items-center gap-2.5">
               <i data-lucide="help-circle" class="w-4 h-4"></i>
-              Help &amp; Guide
+              Automation &amp; Guide
             </span>
           </a>
 
@@ -451,7 +462,7 @@
           <a href="/audit-logs" class="nt-nav-item {{ 'active' if active_page == 'audit_logs' else '' }}">
             <span class="flex items-center gap-2.5">
               <i data-lucide="shield-check" class="w-4 h-4"></i>
-              Audit Logs
+              Queries &amp; Slow Logs
             </span>
           </a>
           {% endif %}
@@ -470,7 +481,7 @@
           <a href="/users" class="nt-nav-item {{ 'active' if active_page == 'users' else '' }}">
             <span class="flex items-center gap-2.5">
               <i data-lucide="users" class="w-4 h-4"></i>
-              IT Staff Users
+              User Directory
             </span>
             {% if nav_counts is defined and nav_counts.users is defined %}
               <span class="font-mono text-[11px] nt-subtle-text tabular-nums">{{ nav_counts.users }}</span>
@@ -480,7 +491,7 @@
           <a href="/settings" class="nt-nav-item {{ 'active' if active_page == 'settings' else '' }}">
             <span class="flex items-center gap-2.5">
               <i data-lucide="settings" class="w-4 h-4"></i>
-              Settings
+              System Settings
             </span>
           </a>
           {% endif %}
@@ -507,6 +518,10 @@
         </div>
       </a>
       {% endif %}
+      <div class="flex items-center justify-between">
+        <span class="font-semibold" style="color: var(--nt-text);">Halah Hospital IT</span>
+        <span class="font-mono text-[10px]" style="color: var(--nt-accent-text);">MySQL 8.4</span>
+      </div>
       <div class="flex items-center justify-between">
         <span class="nt-subtle-text">Scanner Status</span>
         {% if scanner_active %}
@@ -588,6 +603,10 @@
 
         <!-- Restrained Enterprise Command Actions -->
         <div class="flex items-center gap-1.5">
+          <span class="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-mono rounded-md border nt-divider" style="background-color: var(--nt-subtle); color: var(--nt-accent-text);" title="Active Environment">
+            <span class="w-1.5 h-1.5 rounded-full" style="background-color: var(--nt-ok-dot);"></span>
+            Halah-Prod-Cluster-01
+          </span>
           <button type="button" @click="quickVlanModal = true"
                   class="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs nt-btn-secondary">
             <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add VLAN

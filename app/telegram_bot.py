@@ -1,4 +1,4 @@
-"""Two-way Telegram Bot integration for ALSAIQ IT Ops (NetTrack).
+"""Two-way Telegram Bot integration for Halah Hospital ITSM-MySQL.
 
 Uses outbound Telegram Bot API long-polling (`getUpdates`) so it works on any
 internal LAN PC with zero inbound firewall ports, domains, or HTTPS webhooks.
@@ -48,7 +48,7 @@ def _tg_api_call(bot_token: str, method: str, params: Optional[dict] = None, tim
         url,
         data=body,
         method="POST",
-        headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": "ALSAIQ-NetTrack-Bot/1.0"},
+        headers={"Content-Type": "application/json; charset=utf-8", "User-Agent": "HalahHospital-ITSM-Bot/1.0"},
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -185,7 +185,7 @@ def process_telegram_message(
     # /start or /help
     if cmd_token in ("/start", "/help"):
         help_lines = [
-            "ALSAIQ IT Solutions — Support Bot",
+            "Halah Hospital — IT Support Bot",
             f"Your Chat / Group ID: {chat_id}",
             "",
             "Commands:",
@@ -200,7 +200,7 @@ def process_telegram_message(
             ])
         else:
             help_lines.append("")
-            help_lines.append("Tip: Paste the Chat ID above into NetTrack Settings -> Telegram Bot to enable IT alerts & admin commands.")
+            help_lines.append("Tip: Paste the Chat ID above into Halah Hospital ITSM Settings -> Telegram Bot to enable IT alerts & admin commands.")
         return "\n".join(help_lines), None
 
     # /ticket — Create a new Ticket directly from Telegram!
@@ -338,7 +338,7 @@ def process_telegram_message(
         open_tkts = db.query(Ticket).filter(Ticket.status.in_(["Open", "Assigned", "In Progress"])).count()
 
         lines = [
-            "📊 ALSAIQ IT Ops — Live Fleet Status",
+            "📊 Halah Hospital IT Ops — Live Fleet Status",
             f"• Devices: {online}/{total} Online ({offline} Offline)",
             f"• Active Tickets: {open_tkts}",
             f"• Critical Offline (Server/Switch/Router): {len(crit_off)}",

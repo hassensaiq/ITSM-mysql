@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Halah Hospital Favicon">
+  <rect width="64" height="64" rx="14" fill="#16243D"/>
+  <path d="M13 15h7.5v13.5h10V15H38v34h-7.5V35.5h-10V49H13V15z" fill="#1C9391"/>
+  <path d="M26 21h7.5v13.5h10V21H51v28h-7.5V41.5h-10V49H26V21z" fill="#FFFFFF"/>
+  <rect x="26" y="30" width="12" height="5.5" rx="2.5" fill="#52C2BA"/>
+</svg>

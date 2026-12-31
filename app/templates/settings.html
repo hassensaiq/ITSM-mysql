@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Settings — NetTrack{% endblock %}
+{% block title %}System Settings — Halah Hospital ITSM-MySQL{% endblock %}
 
 {% block content %}
 <!-- Command Header -->
@@ -402,7 +402,7 @@
           <div>
             <label class="block text-[11px] nt-muted mb-0.5">From Email</label>
             <input type="text" name="notify_smtp_from" value="{{ settings.notify_smtp_from or '' }}"
-                   placeholder="nettrack@domain.com" class="w-full px-2.5 py-1 text-xs nt-input" />
+                   placeholder="it-alerts@halahhospital.local" class="w-full px-2.5 py-1 text-xs nt-input" />
           </div>
           <div>
             <label class="block text-[11px] nt-muted mb-0.5">To (comma-separated)</label>
@@ -509,7 +509,7 @@
         </span>
       </h2>
       <p class="text-xs nt-muted mt-0.5">
-        Uses Windows' built-in .NET to connect outbound to NetTrack — watch &amp; control user screens right inside your browser without kicking them off, and automatically sends all 14 inventory columns + installed software. ~0% CPU when idle.
+        Uses Windows' built-in .NET to connect outbound to Halah Hospital ITSM — watch &amp; control user screens right inside your browser without kicking them off, and automatically sends all 14 inventory columns + installed software. ~0% CPU when idle.
       </p>
     </div>
     <div class="flex flex-wrap gap-2 self-start">
@@ -575,7 +575,7 @@
         <i data-lucide="users" class="w-4 h-4 nt-subtle-text"></i> Universal PC &amp; User Inventory Agent (Works for ALL PCs &amp; ALL Users)
       </h2>
       <p class="text-xs nt-muted mt-0.5">
-        Deploy once via <strong>Active Directory GPO (User Logon / Computer Startup Script)</strong> or run on any PC. Needs <strong>no admin password</strong>, <strong>no WinRM</strong>, and <strong>no inbound firewall ports</strong> — every PC reports its full hardware specs &amp; logged-in user directly to NetTrack.
+        Deploy once via <strong>Active Directory GPO (User Logon / Computer Startup Script)</strong> or run on any PC. Needs <strong>no admin password</strong>, <strong>no WinRM</strong>, and <strong>no inbound firewall ports</strong> — every PC reports its full hardware specs &amp; logged-in user directly to Halah Hospital ITSM.
       </p>
     </div>
     <div class="flex flex-wrap gap-2 self-start">

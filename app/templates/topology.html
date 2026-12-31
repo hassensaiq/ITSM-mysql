@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Network Topology &amp; Security Map — ALSAIQ IT Solutions{% endblock %}
+{% block title %}Network Topology &amp; Security Map — Halah Hospital ITSM-MySQL{% endblock %}
 
 {% block content %}
 <div x-data="topologyApp({{ selected_vlan_id if selected_vlan_id else 'null' }})" x-init="loadData()">
@@ -166,7 +166,7 @@
     </div>
   </div>
 
-  <!-- Interactive ALSAIQ Visual Network Hierarchy Map -->
+  <!-- Interactive Halah Hospital Visual Network Hierarchy Map -->
   <div class="nt-card p-5 overflow-x-auto"
        style="background: radial-gradient(circle at top center, rgba(0, 180, 240, 0.08), transparent 60%), var(--nt-surface);">
     <template x-if="loading">
@@ -180,7 +180,7 @@
           <div class="inline-flex items-center gap-3 px-5 py-3 rounded-xl border-2 shadow-sm"
                style="background-color: var(--nt-subtle); border-color: var(--nt-cyan);">
             <span class="w-9 h-9 rounded-lg bg-white p-1 flex items-center justify-center border nt-divider">
-              <img src="/static/brand/logo_mark.png" alt="ALSAIQ" class="w-full h-full object-contain" />
+              <img src="/static/brand/halah_mark.svg" alt="Halah Hospital" class="w-full h-full object-contain" />
             </span>
             <div>
               <div class="text-sm font-bold flex items-center gap-2">
