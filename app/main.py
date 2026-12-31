@@ -633,7 +633,7 @@ async def lifespan(_app: FastAPI):
 install_log_redaction_filters()
 
 app = FastAPI(
-    title="Halah Hospital — ITSM-MySQL",
+    title="Halah Hospital ITSM",
     lifespan=lifespan,
 )
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")

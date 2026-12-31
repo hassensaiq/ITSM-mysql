@@ -1,5 +1,5 @@
-{% extends "base.html" %}
-{% block title %}Network Topology &amp; Security Map — Halah Hospital ITSM-MySQL{% endblock %}
+﻿{% extends "base.html" %}
+{% block title %}Network Topology &amp; Security Map — Halah Hospital ITSM{% endblock %}
 
 {% block content %}
 <div x-data="topologyApp({{ selected_vlan_id if selected_vlan_id else 'null' }})" x-init="loadData()">
