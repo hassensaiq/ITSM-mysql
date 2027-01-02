@@ -290,3 +290,90 @@ def list_ticket_remediations(
         .all()
     )
     return [RemediationRunOut.model_validate(r) for r in rows]
+
+
+@router.post("/devices/bulk-remediation")
+async def run_bulk_device_remediation(
+    request: Request,
+    current_user: Dict[str, Any] = Depends(require_roles("admin", "technician")),
+    db: Session = Depends(get_db),
+):
+    """Dispatch a strictly whitelisted remediation playbook to selected devices over live WebSocket agents."""
+    try:
+        body = await request.json()
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+
+    playbook_key = str((body or {}).get("playbook_key") or "").strip()
+    if playbook_key not in REMEDIATION_PLAYBOOKS:
+        raise HTTPException(status_code=400, detail=f"Unknown or disallowed playbook: {playbook_key}")
+
+    raw_ids = (body or {}).get("device_ids") or []
+    if not isinstance(raw_ids, list) or not raw_ids:
+        raise HTTPException(status_code=400, detail="Select at least one PC/device")
+
+    clean_ids: List[int] = []
+    for item in raw_ids[:250]:
+        try:
+            iv = int(item)
+            if iv > 0 and iv not in clean_ids:
+                clean_ids.append(iv)
+        except (TypeError, ValueError):
+            continue
+    if not clean_ids:
+        raise HTTPException(status_code=400, detail="No valid device IDs supplied")
+
+    devices = db.query(Device).filter(Device.id.in_(clean_ids)).all()
+    dispatched = 0
+    offline = 0
+    results: List[Dict[str, Any]] = []
+
+    cmd = {
+        "type": "RUN_PLAYBOOK",
+        "run_id": 0,
+        "ticket_id": 0,
+        "playbook_key": playbook_key,
+    }
+    for dev in devices:
+        hub_session = remote_hub.get_agent(dev.id)
+        relay_online = bool(dev.ip_address and relay.is_online(dev.ip_address))
+        if hub_session is None and not relay_online:
+            offline += 1
+            results.append({"device_id": dev.id, "hostname": dev.hostname, "status": "offline"})
+            continue
+        if hub_session is not None:
+            sent = await remote_hub.send_to_agent(hub_session, cmd)
+        else:
+            sent = await relay.send_command_to_agent(dev.ip_address, cmd)
+        if sent:
+            dispatched += 1
+            results.append({"device_id": dev.id, "hostname": dev.hostname, "status": "dispatched"})
+        else:
+            offline += 1
+            results.append({"device_id": dev.id, "hostname": dev.hostname, "status": "offline"})
+
+    log_audit_event(
+        db,
+        "BULK_REMEDIATION_TRIGGERED",
+        user=current_user,
+        request=request,
+        resource_path=playbook_key,
+        status="success" if dispatched > 0 else "error",
+        details={
+            "playbook_key": playbook_key,
+            "targeted": len(devices),
+            "dispatched": dispatched,
+            "offline": offline,
+            "device_ids": clean_ids[:50],
+        },
+    )
+
+    return {
+        "ok": True,
+        "playbook_key": playbook_key,
+        "label": REMEDIATION_PLAYBOOKS[playbook_key]["label"],
+        "targeted": len(devices),
+        "dispatched": dispatched,
+        "offline": offline,
+        "results": results,
+    }

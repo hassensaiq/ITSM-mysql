@@ -11,6 +11,46 @@
   showRdpModal: false,
   syncingPorts: false,
   pushingAgents: false,
+  selectedIds: [],
+  bulkPlaybook: 'disable_copilot',
+  runningBulk: false,
+  toggleAllPage(checked) {
+    const boxes = Array.from(document.querySelectorAll('input[data-bulk-dev]'));
+    this.selectedIds = checked ? boxes.map(b => Number(b.value)) : [];
+  },
+  toggleDev(id, checked) {
+    const num = Number(id);
+    if (checked) {
+      if (!this.selectedIds.includes(num)) this.selectedIds.push(num);
+    } else {
+      this.selectedIds = this.selectedIds.filter(x => x !== num);
+    }
+  },
+  async runBulkPlaybook() {
+    if (!this.selectedIds.length) { addToast('Select at least one PC first.', 'error'); return; }
+    const selLabel = this.bulkPlaybook.replace(/_/g, ' ');
+    if (!confirm('Run whitelisted action \'' + selLabel + '\' on ' + this.selectedIds.length + ' selected PC(s)?\n\nOffline PCs are skipped safely.')) return;
+    this.runningBulk = true;
+    try {
+      const resp = await fetch('/api/devices/bulk-remediation', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ device_ids: this.selectedIds, playbook_key: this.bulkPlaybook }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok) {
+        addToast(data.detail || ('Bulk action failed (HTTP ' + resp.status + ')'), 'error');
+        return;
+      }
+      addToast((data.label || selLabel) + ': sent to ' + (data.dispatched || 0) + ' live PC(s), ' + (data.offline || 0) + ' offline skipped.', 'success');
+      this.selectedIds = [];
+      document.querySelectorAll('input[data-bulk-dev], input[data-bulk-all]').forEach(el => { el.checked = false; });
+    } catch (e) {
+      addToast(e.message || 'Bulk action failed.', 'error');
+    } finally {
+      this.runningBulk = false;
+    }
+  },
   async pushAgentsBulk() {
     if (!confirm('Push Live Remote Agent to all online Windows PCs without an active agent?\n\nUses your saved Vault admin credentials over SMB (C$).')) return;
     this.pushingAgents = true;
@@ -197,6 +237,31 @@
     <button type="submit" class="px-3 py-1.5 text-xs nt-btn-secondary">Filter</button>
   </form>
 
+  {% if current_user_role is not defined or current_user_role in ['admin', 'technician'] %}
+  <!-- Bulk Whitelisted Remediation Bar (shows when PCs are checked) -->
+  <div x-show="selectedIds.length > 0" x-cloak
+       class="nt-card p-3 mb-3 flex flex-wrap items-center justify-between gap-2 border"
+       style="border-color: var(--nt-accent); background-color: var(--nt-accent-soft);">
+    <div class="flex items-center gap-2 text-xs font-semibold" style="color: var(--nt-text);">
+      <span class="px-2 py-0.5 rounded font-mono" style="background-color: var(--nt-surface);" x-text="selectedIds.length + ' selected'"></span>
+      <button type="button" @click="selectedIds = []; document.querySelectorAll('input[data-bulk-dev], input[data-bulk-all]').forEach(el => el.checked = false);"
+              class="text-[11px] underline nt-muted">Clear</button>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <select x-model="bulkPlaybook" class="px-2.5 py-1.5 text-xs nt-input">
+        {% for pb in playbooks | default([]) %}
+          <option value="{{ pb.key }}">{{ pb.label }} ({{ pb.risk }})</option>
+        {% endfor %}
+      </select>
+      <button type="button" @click="runBulkPlaybook()" :disabled="runningBulk"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs nt-btn-primary whitespace-nowrap">
+        <i data-lucide="zap" class="w-3.5 h-3.5"></i>
+        <span x-text="runningBulk ? 'Sending...' : 'Run on Selected'"></span>
+      </button>
+    </div>
+  </div>
+  {% endif %}
+
   {% if view_mode == 'table' %}
   <!-- 14-Column Spreadsheet View (Matches Excel Export Column-for-Column) -->
   <div class="nt-card overflow-hidden">
@@ -287,7 +352,15 @@
       <table class="w-full table-fixed text-xs">
         <thead class="nt-thead">
           <tr>
-            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 24%;">Asset &amp; Network</th>
+            <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 24%;">
+              <label class="inline-flex items-center gap-1.5 cursor-pointer">
+                {% if current_user_role is not defined or current_user_role in ['admin', 'technician'] %}
+                <input type="checkbox" data-bulk-all @change="toggleAllPage($event.target.checked)"
+                       class="rounded border nt-divider" title="Select all PCs/Servers on this page" />
+                {% endif %}
+                <span>Asset &amp; Network</span>
+              </label>
+            </th>
             <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 14%;">Switch / Port</th>
             <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 28%;">Hardware &amp; OS Specs</th>
             <th class="px-2.5 py-2.5 text-left text-[10px] font-semibold uppercase tracking-wider nt-subtle-text" style="width: 12%;">Status</th>
@@ -303,6 +376,13 @@
               class="nt-row-hover align-top cursor-pointer transition">
             <td class="px-2.5 py-2.5 break-words">
               <div class="flex items-center gap-1.5">
+                {% if (current_user_role is not defined or current_user_role in ['admin', 'technician']) and d.device_type in ['PC', 'Server'] %}
+                <input type="checkbox" data-bulk-dev value="{{ d.id }}"
+                       :checked="selectedIds.includes({{ d.id }})"
+                       @click.stop
+                       @change="toggleDev({{ d.id }}, $event.target.checked)"
+                       class="rounded border nt-divider flex-shrink-0" title="Select {{ d.hostname }}" />
+                {% endif %}
                 <span class="font-semibold text-[13px]">{{ d.hostname }}</span>
                 <span class="px-1.5 py-0.5 text-[10px] rounded font-medium nt-muted" style="background-color: var(--nt-hover);">{{ d.device_type }}</span>
                 {% if d.asset_tag %}

@@ -689,6 +689,62 @@ public static class NetTrackRemoteEngine
                 exitCode = 0;
                 summary = "Cleared " + removed + " Edge/Chrome cache file(s) (" + Math.Round(freed / 1048576.0, 2) + " MB freed); skipped " + skipped + " locked item(s).";
             }}
+            else if (key == "disable_copilot")
+            {{
+                string o1, o2, o3;
+                int rc1 = RunStaticCmd("reg.exe", "add \"HKCU\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot\" /v TurnOffWindowsCopilot /t REG_DWORD /d 1 /f", 10000, out o1);
+                int rc2 = RunStaticCmd("reg.exe", "add \"HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\" /v ShowCopilotButton /t REG_DWORD /d 0 /f", 10000, out o2);
+                int rc3 = RunStaticCmd("reg.exe", "add \"HKLM\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot\" /v TurnOffWindowsCopilot /t REG_DWORD /d 1 /f", 10000, out o3);
+                if (rc1 == 0 && rc2 == 0)
+                {{
+                    status = "success";
+                    exitCode = 0;
+                    summary = "Windows Copilot disabled via policy (HKLM rc=" + rc3 + "). Sign out/in or restart Explorer to refresh taskbar.";
+                }}
+                else
+                {{
+                    status = "failed";
+                    exitCode = (rc1 != 0) ? rc1 : rc2;
+                    summary = (o1 + " " + o2 + " " + o3).Trim();
+                }}
+            }}
+            else if (key == "clean_windows_update_cache")
+            {{
+                string o1, o2, o3, o4;
+                int rc1 = RunStaticCmd("net.exe", "stop wuauserv", 15000, out o1);
+                int rc2 = RunStaticCmd("net.exe", "stop bits", 15000, out o2);
+                string sysRoot = Environment.GetEnvironmentVariable("SystemRoot");
+                if (string.IsNullOrEmpty(sysRoot)) sysRoot = @"C:\\Windows";
+                string dlDir = Path.Combine(new string[] {{ sysRoot, "SoftwareDistribution", "Download" }});
+                int removed = 0; int skipped = 0; long freed = 0;
+                try
+                {{
+                    if (Directory.Exists(dlDir))
+                    {{
+                        string[] files = Directory.GetFiles(dlDir, "*", SearchOption.AllDirectories);
+                        for (int i = 0; i < files.Length; i++)
+                        {{
+                            try
+                            {{
+                                FileInfo fi = new FileInfo(files[i]);
+                                long sz = fi.Length;
+                                fi.Delete();
+                                removed++;
+                                freed += sz;
+                            }}
+                            catch {{ skipped++; }}
+                        }}
+                    }}
+                }}
+                catch {{}}
+                int rc3 = RunStaticCmd("net.exe", "start bits", 15000, out o3);
+                int rc4 = RunStaticCmd("net.exe", "start wuauserv", 15000, out o4);
+                bool ok = (rc1 == 0 || rc4 == 0);
+                exitCode = ok ? 0 : 1;
+                status = ok ? "success" : "failed";
+                summary = "Cleared " + removed + " Windows Update cache file(s) (" + Math.Round(freed / 1048576.0, 2) + " MB freed), skipped " + skipped + " locked item(s).";
+                if (!ok) summary = summary + " " + (o1 + " " + o2 + " " + o4).Trim();
+            }}
             else
             {{
                 status = "failed";

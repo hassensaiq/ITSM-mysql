@@ -34,6 +34,16 @@ REMEDIATION_PLAYBOOKS: Dict[str, Dict[str, str]] = {
         "description": "Safely deletes non-locked cache files in the current user's Edge/Chrome cache directories without touching bookmarks, passwords, or history.",
         "risk": "low",
     },
+    "disable_copilot": {
+        "label": "Disable Windows Copilot",
+        "description": "Disables Windows Copilot via policy (TurnOffWindowsCopilot=1) and hides the taskbar Copilot button without touching user files.",
+        "risk": "medium",
+    },
+    "clean_windows_update_cache": {
+        "label": "Clean Old Windows Update Cache",
+        "description": "Stops wuauserv and bits, safely deletes downloaded update cache files under C:\\Windows\\SoftwareDistribution\\Download, and restarts both services.",
+        "risk": "medium",
+    },
 }
 
 

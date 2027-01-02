@@ -445,6 +445,61 @@ def _playbook_clear_browser_cache() -> Tuple[str, str, int]:
     )
 
 
+def _playbook_disable_copilot() -> Tuple[str, str, int]:
+    if platform.system() != "Windows":
+        return "failed", "Playbook only supported on Windows endpoints.", 1
+    cmds = [
+        ["reg", "add", r"HKCU\Software\Policies\Microsoft\Windows\WindowsCopilot", "/v", "TurnOffWindowsCopilot", "/t", "REG_DWORD", "/d", "1", "/f"],
+        ["reg", "add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "/v", "ShowCopilotButton", "/t", "REG_DWORD", "/d", "0", "/f"],
+        ["reg", "add", r"HKLM\Software\Policies\Microsoft\Windows\WindowsCopilot", "/v", "TurnOffWindowsCopilot", "/t", "REG_DWORD", "/d", "1", "/f"],
+    ]
+    notes = []
+    hkcu_ok = True
+    for idx, cmd in enumerate(cmds):
+        rc, out = _run_static_cmd(cmd, timeout=10)
+        if idx < 2 and rc != 0:
+            hkcu_ok = False
+        notes.append(f"cmd{idx+1}=rc{rc}" + (f" ({out})" if out and rc != 0 else ""))
+    if hkcu_ok:
+        return "success", "Windows Copilot disabled via policy (sign out/in or restart Explorer to refresh taskbar). " + "; ".join(notes), 0
+    return "failed", "Failed to apply Copilot policy: " + "; ".join(notes), 1
+
+
+def _playbook_clean_windows_update_cache() -> Tuple[str, str, int]:
+    if platform.system() != "Windows":
+        return "failed", "Playbook only supported on Windows endpoints.", 1
+    dl_dir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "SoftwareDistribution" / "Download"
+    rc1, o1 = _run_static_cmd(["net", "stop", "wuauserv"], timeout=15)
+    rc2, o2 = _run_static_cmd(["net", "stop", "bits"], timeout=15)
+    removed = 0
+    skipped = 0
+    freed = 0
+    if dl_dir.exists() and dl_dir.is_dir():
+        for root, _dirs, files in os.walk(dl_dir):
+            for fname in files:
+                fp = Path(root) / fname
+                try:
+                    sz = fp.stat().st_size
+                    fp.unlink()
+                    removed += 1
+                    freed += sz
+                except OSError:
+                    skipped += 1
+    rc3, o3 = _run_static_cmd(["net", "start", "bits"], timeout=15)
+    rc4, o4 = _run_static_cmd(["net", "start", "wuauserv"], timeout=15)
+    freed_mb = freed / (1024.0 * 1024.0)
+    ok = (removed > 0 or skipped == 0) and (rc1 == 0 or rc4 == 0)
+    summary = (
+        f"Cleared {removed} Windows Update cache file(s) ({freed_mb:.2f} MB freed), "
+        f"skipped {skipped} locked item(s). stop=({rc1},{rc2}) start=({rc3},{rc4})"
+    )
+    if not ok:
+        msg = " | ".join(x for x in (o1, o2, o3, o4) if x)
+        if msg:
+            summary = f"{summary} | {msg}"
+    return ("success" if ok else "failed"), summary[:1900], (0 if ok else 1)
+
+
 WHITELISTED_PLAYBOOK_HANDLERS = {
     "restart_print_spooler": _playbook_restart_print_spooler,
     "flush_dns": _playbook_flush_dns,
@@ -452,6 +507,8 @@ WHITELISTED_PLAYBOOK_HANDLERS = {
     "clear_temp_cache": _playbook_clear_temp_cache,
     "restart_windows_update": _playbook_restart_windows_update,
     "clear_browser_cache": _playbook_clear_browser_cache,
+    "disable_copilot": _playbook_disable_copilot,
+    "clean_windows_update_cache": _playbook_clean_windows_update_cache,
 }
 
 

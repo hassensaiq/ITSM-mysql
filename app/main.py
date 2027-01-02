@@ -3308,6 +3308,7 @@ def devices_page(
             "repeat_issue_counts": repeat_issue_counts,
             "drift_badge_by_dev": drift_badge_by_dev,
             "q": q,
+            "playbooks": list_playbooks(),
             "page": cur_page,
             "per_page": per_page,
             "total_filtered": total_filtered,
