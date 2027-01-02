@@ -745,6 +745,35 @@ public static class NetTrackRemoteEngine
                 summary = "Cleared " + removed + " Windows Update cache file(s) (" + Math.Round(freed / 1048576.0, 2) + " MB freed), skipped " + skipped + " locked item(s).";
                 if (!ok) summary = summary + " " + (o1 + " " + o2 + " " + o4).Trim();
             }}
+            else if (key == "optimize_windows_bloat")
+            {{
+                string[][] regOps = new string[][] {{
+                    new string[] {{ "HKCU\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot", "TurnOffWindowsCopilot", "1" }},
+                    new string[] {{ "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "ShowCopilotButton", "0" }},
+                    new string[] {{ "HKLM\\Software\\Policies\\Microsoft\\Windows\\WindowsCopilot", "TurnOffWindowsCopilot", "1" }},
+                    new string[] {{ "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced", "TaskbarDa", "0" }},
+                    new string[] {{ "HKLM\\Software\\Policies\\Microsoft\\Dsh", "AllowNewsAndInterests", "0" }},
+                    new string[] {{ "HKCU\\Software\\Policies\\Microsoft\\Windows\\Explorer", "DisableSearchBoxSuggestions", "1" }},
+                    new string[] {{ "HKLM\\Software\\Policies\\Microsoft\\Windows\\Windows Search", "AllowCortana", "0" }},
+                    new string[] {{ "HKCU\\System\\GameConfigStore", "GameDVR_Enabled", "0" }},
+                    new string[] {{ "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\GameDVR", "AppCaptureEnabled", "0" }},
+                    new string[] {{ "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications", "GlobalUserDisabled", "1" }},
+                    new string[] {{ "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "SoftLandingEnabled", "0" }},
+                    new string[] {{ "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager", "SubscribedContent-338389Enabled", "0" }},
+                    new string[] {{ "HKLM\\Software\\Policies\\Microsoft\\Windows\\CloudContent", "DisableWindowsConsumerFeatures", "1" }}
+                }};
+                int applied = 0; int skipped = 0;
+                for (int i = 0; i < regOps.Length; i++)
+                {{
+                    string ro;
+                    string argStr = "add \"" + regOps[i][0] + "\" /v " + regOps[i][1] + " /t REG_DWORD /d " + regOps[i][2] + " /f";
+                    int rc = RunStaticCmd("reg.exe", argStr, 10000, out ro);
+                    if (rc == 0) applied++; else skipped++;
+                }}
+                exitCode = (applied > 0) ? 0 : 1;
+                status = (applied > 0) ? "success" : "failed";
+                summary = "Applied " + applied + " Windows optimization policies (" + skipped + " skipped). Disabled Copilot, Widgets, Bing Start search, Cortana, Game Bar capture, tips/promos, and background apps.";
+            }}
             else
             {{
                 status = "failed";

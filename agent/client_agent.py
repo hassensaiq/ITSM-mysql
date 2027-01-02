@@ -500,6 +500,49 @@ def _playbook_clean_windows_update_cache() -> Tuple[str, str, int]:
     return ("success" if ok else "failed"), summary[:1900], (0 if ok else 1)
 
 
+def _playbook_optimize_windows_bloat() -> Tuple[str, str, int]:
+    if platform.system() != "Windows":
+        return "failed", "Playbook only supported on Windows endpoints.", 1
+    reg_entries = [
+        # Copilot
+        (r"HKCU\Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", "1"),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "ShowCopilotButton", "0"),
+        (r"HKLM\Software\Policies\Microsoft\Windows\WindowsCopilot", "TurnOffWindowsCopilot", "1"),
+        # Widgets / News & Interests
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced", "TaskbarDa", "0"),
+        (r"HKLM\Software\Policies\Microsoft\Dsh", "AllowNewsAndInterests", "0"),
+        # Bing Start search & Cortana
+        (r"HKCU\Software\Policies\Microsoft\Windows\Explorer", "DisableSearchBoxSuggestions", "1"),
+        (r"HKLM\Software\Policies\Microsoft\Windows\Windows Search", "AllowCortana", "0"),
+        # Xbox Game Bar / Background Capture
+        (r"HKCU\System\GameConfigStore", "GameDVR_Enabled", "0"),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR", "AppCaptureEnabled", "0"),
+        # Background apps & Tips / Sponsored promos
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\BackgroundAccessApplications", "GlobalUserDisabled", "1"),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SoftLandingEnabled", "0"),
+        (r"HKCU\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager", "SubscribedContent-338389Enabled", "0"),
+        (r"HKLM\Software\Policies\Microsoft\Windows\CloudContent", "DisableWindowsConsumerFeatures", "1"),
+    ]
+    applied = 0
+    skipped = 0
+    for key_path, val_name, val_data in reg_entries:
+        rc, _out = _run_static_cmd(
+            ["reg", "add", key_path, "/v", val_name, "/t", "REG_DWORD", "/d", val_data, "/f"],
+            timeout=10,
+        )
+        if rc == 0:
+            applied += 1
+        else:
+            skipped += 1
+    status = "success" if applied > 0 else "failed"
+    summary = (
+        f"Applied {applied} Windows optimization policies ({skipped} HKLM/optional skipped). "
+        "Disabled Copilot, Widgets, Bing Start search, Cortana, Game Bar capture, tips/promos, and background apps. "
+        "Sign out/in or reboot to take full effect."
+    )
+    return status, summary, (0 if applied > 0 else 1)
+
+
 WHITELISTED_PLAYBOOK_HANDLERS = {
     "restart_print_spooler": _playbook_restart_print_spooler,
     "flush_dns": _playbook_flush_dns,
@@ -509,6 +552,7 @@ WHITELISTED_PLAYBOOK_HANDLERS = {
     "clear_browser_cache": _playbook_clear_browser_cache,
     "disable_copilot": _playbook_disable_copilot,
     "clean_windows_update_cache": _playbook_clean_windows_update_cache,
+    "optimize_windows_bloat": _playbook_optimize_windows_bloat,
 }
 
 

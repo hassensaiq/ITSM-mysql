@@ -44,6 +44,11 @@ REMEDIATION_PLAYBOOKS: Dict[str, Dict[str, str]] = {
         "description": "Stops wuauserv and bits, safely deletes downloaded update cache files under C:\\Windows\\SoftwareDistribution\\Download, and restarts both services.",
         "risk": "medium",
     },
+    "optimize_windows_bloat": {
+        "label": "Optimize PC (Disable Bloat & Background Hogs)",
+        "description": "Safely disables Copilot, Widgets/News, Bing Start search, Cortana, Xbox Game Bar capture, Windows tips/consumer promos, and background apps via policy — without deleting user files or hospital software.",
+        "risk": "medium",
+    },
 }
 
 

@@ -115,6 +115,7 @@ def test_tier3_remediation_rbac_whitelist_agent_and_audit(client: TestClient):
         "clear_browser_cache",
         "disable_copilot",
         "clean_windows_update_cache",
+        "optimize_windows_bloat",
     }
 
     assert client.get(f"/api/tickets/{tkt_id}/remediations").status_code == 200
